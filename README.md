@@ -1,0 +1,160 @@
+# Mag-D View 0.4.5: offline viewer for big test data
+
+Part of the Mag-D tools. Earlier builds were called Mad G Viewer.
+0.3.0 brought the graphite look: black and dark gray, white HUD lines, logo G and icon 7,
+with red kept for cursor C1. 0.4.0 adds the right-click plot menu: measure, markers,
+limit lines, raw sample table and statistics. 0.4.1 reads the standard test CSV
+(row 1 channel names, row 2 units, column 1 time in seconds). 0.4.4 takes the legend
+off the plot; colours are changed in the channel list. 0.4.5 keeps negative (T minus)
+start times from the Open dialog, labels each strip's Y axis with its units, and adds
+View > Show sample dots.
+
+A fast viewer for large test data files. It opens TDMS and CSV files, keeps every
+channel in memory as 32-bit floats, and draws only the min and max of each pixel
+column, so a long, many-channel record pans and zooms as smoothly as a short one.
+Live streaming is on hold; `magd_view/live/base.py` is the hook for it.
+
+## Run it on Windows (MadG or any PC with Python)
+1. Install Python 3.12, 64-bit, from python.org (tick "Add python.exe to PATH").
+2. Double-click `setup_windows.bat` once. It makes a `.venv` folder here and installs
+   numpy, PySide6, pyqtgraph, npTDMS, pytest and PyInstaller.
+3. Double-click `run_viewer.bat`, or drag a .tdms or .csv file onto it.
+
+`setup_windows.bat` only installs the libraries; it does not make an .exe.
+
+## Make the .exe (Windows only)
+Double-click `build_exe.bat`. It runs `setup_windows.bat` first if there is no `.venv`,
+installs PyInstaller, and builds **`dist\MagD-View-v<version>.exe`** (for example `MagD-View-v0.4.5.exe`): one file with the Mag-D View
+icon built in and no console window. It takes a few minutes. Copy that one file anywhere
+and double-click it, or drop a .tdms or .csv file on it; Python is not needed to run it.
+The first start of a one-file .exe takes a few seconds while it unpacks. The `build`
+folder and `MagD-View-v<version>.spec` it leaves behind can be deleted.
+
+From a terminal instead:
+```
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\python -m magd_view sample-data\HF-SAMPLE.tdms
+```
+
+## Using it
+- **Open:** File > Open (Ctrl+O), or drop a file on the window. The open dialog lists
+  the channels with a memory estimate; untick channels or set a time range for big files.
+- **Zoom:** drag across a plot to zoom to that span. Wheel zooms time around the pointer.
+  Ctrl+wheel zooms one strip's Y axis. Shift+drag pans. Double-click or Home fits all.
+  Backspace goes back to the previous zoom.
+- **Overview bar:** under the plots. Click to jump there, or drag the highlighted box.
+- **Channels shown:** every channel is ticked when a file opens. View > Hide all channels
+  unticks them all, then tick the ones you want; View > Show all channels brings them all back.
+  The plot has no legend: each channel's name, colour, unit and strip are in the channel list.
+  Each strip's Y axis is labelled with its unit, or its units joined ("bar, K") when it mixes them.
+- **Negative time:** a time column that starts below zero (a T minus countdown) is kept as it is,
+  from the Open dialog too. Leaving the dialog's time range as it opened reads the whole file.
+- **Sample dots:** View > Show sample dots (off when the app starts) marks each sample with a
+  dot once you zoom in far enough to see single samples.
+- **Colours:** click a channel's colour in the channel list, or right-click it and choose
+  Change colour…, to pick a new colour for that trace. Select several channels first to give
+  them all one colour. Colours go back to the defaults when the file is opened again.
+- **Strips:** channels with the same unit share a strip. Right-click channels in the list
+  to move them to another strip, show only them, or show all. Tick boxes show and hide.
+- **Cursors:** drag C1 and C2. The table shows values at each cursor, the difference,
+  and min, max and mean between them. V brings both cursors into view; C hides them.
+- **Export:** Ctrl+E writes the channels shown, between the cursors (or the view when
+  cursors are off), to CSV. Ctrl+P saves a PNG of the plots.
+- **Status bar:** samples in view, points drawn, values read and redraw time.
+
+## Right-click plot menu
+Right-click any strip. The keys work too, at the spot under the pointer.
+
+| Section | Item | Key |
+|---|---|---|
+| Zoom | Zoom back, Fit all | Backspace, Home |
+| | Set time range… (type From and To) | Ctrl+R |
+| | Fit Y of this strip | Y |
+| Measure | Measure here: crosshair and a box with the time and every channel's value at the nearest sample. Click the plot or press Esc to clear | M, Esc |
+| | Put C1 here, Put C2 here | 1, 2 |
+| | Measure C1 to C2 (table): cursors on, table shown | |
+| Mark | Add marker here…: labelled line across every strip | K |
+| | Add limit line on this strip…: labelled level with a count of crossings in view | L |
+| | Show as table: raw samples of this strip in view, up to 100,000 rows, Copy for Excel | T |
+| Edit | Copy picture of the plots, Copy values at cursors, Export CSV and PNG, Remove this marker or limit (right-click on the line), Clear all | Ctrl+Shift+C |
+| View | Cursors, Grid, Show sample dots; Set Y range of this strip…; Y range auto or fixed; Move channel to strip; Hide this strip; Show all channels | C, G |
+| Extras | Put C1 on the max or min in view (of the trace you right-clicked), Statistics of the view… (min, max, mean, RMS, std dev), Save and Load markers and limits | |
+
+Markers and limits are saved next to the data file as `<file>.magd.json` (for example
+`run.tdms.magd.json`). When that file exists, the status bar says so on open; load it with
+Mark > Load markers and limits. Limit crossings are counted when up to 20 million samples
+are in view; zoom in to see the count on bigger views. The same items are in the
+Edit, View, Measure, Mark and Data menus at the top.
+
+## Files it reads
+- **TDMS:** every numeric waveform channel, using `wf_increment`, `wf_start_offset` and
+  `unit_string`. Channels may have different rates. Without `wf_increment`, time counts samples.
+- **Standard test CSV (default):** row 1 channel names, row 2 units (for example
+  `Time, PPR-O, PT-3, TC-01` over `Sec, Bar (Abs), Bar (Abs), C`), column 1 time in
+  seconds (ms, us and min in the units row are converted).
+- **Files outside that layout still load (0.4.2):** no units row means blank units, so all
+  channels share one strip; no header at all names the channels Ch1, Ch2 and so on; a first
+  column that isn't an increasing time column is loaded as a channel, and the x axis counts
+  samples, labelled "Samples (no time column in the file)".
+- **Other CSV / TXT:** comma, semicolon or tab separated, decimal point or comma, header lines
+  skipped, names like `Pc chamber (bar)` or `Druck [bar]` split into name and unit. The
+  first column is time when its name says so (time, zeit, t, timestamp) or it holds
+  date-time text. Timing is treated as even: dt = (last time - first time) / (rows - 1).
+
+## How it stays fast
+- `model/pyramid.py`: at load, min and max of every 64 samples, then every 4,096, and so on
+  (about 3% extra memory).
+- `view/decimate.py`: for the visible range and plot width, min and max per pixel column,
+  read from the coarsest pyramid level that still gives 2 blocks per column. At 2 samples
+  per pixel or fewer it returns the raw samples, with dots when they are far apart.
+- Files load on a background thread with a progress bar and Cancel.
+- Cursors are separate items, so moving one never recomputes the traces.
+
+## Tests and timing
+```
+.venv\Scripts\python -m pytest -q tests
+.venv\Scripts\python tools\make_big.py D:\MadG\BIG.tdms 64 10
+.venv\Scripts\python tools\perf_check.py D:\MadG\BIG.tdms 16
+```
+`perf_check.py` loads the file and times redraws at several zoom levels with 16 channels
+shown at 1920 px. Measured on a 4-core cloud machine without a GPU (Dec 14, 2026):
+
+| Case | Result |
+|---|---|
+| Load 1.54 GB TDMS, 64 ch x 6,000,000 samples, incl. summary | 3.0 to 4.8 s |
+| Min/max work per redraw, 16 channels | 5 to 16 ms |
+| Full redraw including painting | 28 to 51 ms |
+| HF-SAMPLE.tdms spike at 9.37 s | 41.32 bar at Fit all, 12 raw samples zoomed in |
+
+## Code layout
+```
+magd_view/
+  app.py              start-up, theme, Windows taskbar icon
+  model/              Channel, min/max pyramid, marks (markers, limits, crossings, stats)
+  io/                 tdms_reader, csv_reader, export, reader registry
+  view/decimate.py    per-pixel min/max
+  ui/                 main_window (incl. the plot menu), plot_area, plot_tools (dialogs),
+                      channel_panel, readout, open_dialog, theme,
+                      brand (Mag-D View icon and Mag-D logo, built in as SVG)
+  live/base.py        LiveSource hook (live streaming on hold)
+tests/                pytest, uses sample-data/
+tools/                make_big.py, perf_check.py
+assets/               magd-view.ico (icon, 16 to 256 px), magd-view.svg/.png, Mag-D logo (SVG, PNG)
+```
+
+## Not built yet
+- Live streaming (on hold).
+- Read-from-disk mode for files bigger than half the PC's RAM (the dialog asks you to
+  untick channels or narrow the time range instead).
+- A TDMS copy of CSV files for faster repeat opens; saved workspaces.
+- Markers can't be dragged yet; remove one and add it again to move it.
+- The .exe has been built and started only on Linux here (one file, 89 MB); `build_exe.bat`
+  is untested on Windows until it runs on MadG.
+
+## Documentation
+- [docs/CHANGELOG.md](docs/CHANGELOG.md): what changed in each version
+- [docs/DESIGN.md](docs/DESIGN.md): how it works, file formats, memory sizing, known limits
+- [docs/BUILD.md](docs/BUILD.md): testing, building the .exe and releasing
+- [docs/ROADMAP.md](docs/ROADMAP.md): ideas not built yet
+- [docs/screenshots](docs/screenshots): screenshots from 0.3.0 to the 0.4.5 mockup

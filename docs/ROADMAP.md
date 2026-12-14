@@ -1,0 +1,13 @@
+# Roadmap
+
+Ideas discussed, not started. Nothing here is committed to.
+
+- Fix blank cells in CSV files (columns shift today).
+- CSV with mixed rates: read sparse columns without filling every row.
+- Show the C1 to C2 time gap on the graph itself (today it is in the readout's top line).
+- T-0 alignment and run overlay: line up several tests on the countdown clock.
+- Event import from the LabVIEW sequence, shown as markers.
+- Read-from-disk mode for files bigger than half the PC's RAM.
+- TDMS copy of CSV files for faster repeat opens; saved workspaces.
+- Draggable markers.
+- Live streaming (on hold; hook in `magd_view/live/base.py`).
