@@ -2,3 +2,15 @@ numpy>=1.26
 PySide6>=6.6
 pyqtgraph>=0.13.7
 npTDMS>=1.9
+# CAD section (loaded only when the CAD tab is opened)
+cadquery-ocp>=8.0,<9      # OpenCascade: STEP, IGES, BREP with names, colours and assemblies
+vtk>=9.3
+pyvista>=0.44
+pyvistaqt>=0.11
+trimesh>=4.4              # STL, OBJ, PLY, 3MF, glTF/GLB, OFF, COLLADA
+networkx>=3
+lxml>=5                   # 3MF and COLLADA
+mapbox-earcut>=1.0
+pillow>=10                # textures
+ezdxf>=1.3                # DXF (and DWG through the free ODA File Converter)
+gerbonara==1.6.3          # KiCad boards/schematics and Gerber/Excellon; pinned because Mag-D View patches it

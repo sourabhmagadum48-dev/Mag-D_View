@@ -115,6 +115,8 @@ class MainWindow(QMainWindow):
         self.plot.cursorsChanged.connect(lambda a, b: self.readout.update_values(self.channels, a, b))
         self.plot.contextRequested.connect(self.plot_menu)
         theme.dark_title_bar(self)
+        from .sections import install as _sections
+        _sections(self)            # DATA | CAD switch; the CAD section loads on first use
 
     # ----- menus, toolbar, status bar
     def _act(self, text, slot, key=None, checkable=False):

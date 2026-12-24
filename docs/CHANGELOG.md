@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0 (Dec 24, 2026)
+The CAD section, from the design and 3D look approved on Dec 24. One app, two sections.
+- DATA | CAD switch in the toolbar (Ctrl+1, Ctrl+2). CAD libraries load only when CAD is first
+  opened; in CAD the Data menus and toolbar are put away and come back as they were.
+- View only: nothing in CAD edits, converts, saves into or uploads a file.
+- 3D: STEP, IGES, BREP (OpenCascade, with assembly names and colours), STL, OBJ, PLY, 3MF,
+  glTF/GLB, OFF, VTK, VRML, COLLADA. Studio light, soft shadows, ambient occlusion, PBR
+  materials. Parts tree, explode, lift, see-through, section plane, preset views, measure,
+  picture, hover and click details. Fallbacks (grey, mm assumed) are stated in the notes.
+- PCB: KiCad boards (2D realistic or per-layer, top/bottom, 3D board with part models and hover
+  details incl. part numbers, schematic tab) and Gerber + drill sets (folder or zip).
+- Schematic: KiCad schematics with hierarchy, hover fields, find part.
+- 2D: DXF (ASCII and binary, layers, layouts), DWG through the ODA File Converter, PDF, SVG, images.
+- Closed formats get a message naming the export to ask for.
+- CAD follows the Light, Medium and Dark looks.
+- Tested on 15 real open-source designs (KiCad demos, OLIMEX ESP32-PoE-ISO, Cowfish Kokio case,
+  OpenCascade samples, Prusa, Khronos, 3MF Consortium, Stanford bunny, ezdxf, FreeCAD); the
+  designs and results are kept outside the repo.
+
 ## 0.5.1 (Dec 24, 2026)
 - Three looks: View > Theme > Light, Medium or Dark. Medium is a mid-grey graphite between the
   other two. Ctrl+Shift+T goes light, medium, dark and round again. The app remembers the look;

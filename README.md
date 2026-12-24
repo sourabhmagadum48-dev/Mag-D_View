@@ -1,4 +1,4 @@
-# Mag-D View 0.5.1: offline viewer for big test data
+# Mag-D View 0.6.0: offline viewer for big test data and CAD files
 
 Part of the Mag-D tools. Earlier builds were called Mad G Viewer.
 0.3.0 brought the graphite look: black and dark gray, white HUD lines, logo G and icon 7,
@@ -11,7 +11,8 @@ View > Show sample dots. 0.4.6 opens HBM catman binary (.bin) files. 0.4.7 adds 
 theme, a plot-only view (F11, F2, Esc), a choice of overview channel, and fixes CSVs
 bigger than 32 MB failing to open. 0.5.0 adds calculated channels: formulas
 (Calc > New calculated channel) and a Python script panel (F8). 0.5.1 adds a third look,
-Medium, between Light and Dark.
+Medium, between Light and Dark. 0.6.0 adds the CAD section: a DATA | CAD switch in the toolbar
+opens a view-only viewer for 3D models, 2D drawings, PCB boards and schematics.
 
 A fast viewer for large test data files. It opens TDMS, CSV and HBM catman .bin files, keeps every
 channel in memory as 32-bit floats, and draws only the min and max of each pixel
@@ -21,14 +22,16 @@ Live streaming is on hold; `magd_view/live/base.py` is the hook for it.
 ## Run it on Windows (MadG or any PC with Python)
 1. Install Python 3.12, 64-bit, from python.org (tick "Add python.exe to PATH").
 2. Double-click `setup_windows.bat` once. It makes a `.venv` folder here and installs
-   numpy, PySide6, pyqtgraph, npTDMS, pytest and PyInstaller.
+   numpy, PySide6, pyqtgraph, npTDMS, the CAD libraries (OpenCascade, VTK, PyVista, trimesh,
+   ezdxf, gerbonara), pytest and PyInstaller. The CAD libraries make the download bigger
+   (several hundred MB); the Data section never loads them.
 3. Double-click `run_viewer.bat`, or drag a .tdms, .csv or .bin file onto it.
 
 `setup_windows.bat` only installs the libraries; it does not make an .exe.
 
 ## Make the .exe (Windows only)
 Double-click `build_exe.bat`. It runs `setup_windows.bat` first if there is no `.venv`,
-installs PyInstaller, and builds **`dist\MagD-View-v<version>.exe`** (for example `MagD-View-v0.5.1.exe`): one file with the Mag-D View
+installs PyInstaller, and builds **`dist\MagD-View-v<version>.exe`** (for example `MagD-View-v0.6.0.exe`): one file with the Mag-D View
 icon built in and no console window. It takes a few minutes. Copy that one file anywhere
 and double-click it, or drop a .tdms, .csv or .bin file on it; Python is not needed to run it.
 The first start of a one-file .exe takes a few seconds while it unpacks. The `build`
@@ -76,6 +79,44 @@ py -3.12 -m venv .venv
 - **Export:** Ctrl+E writes the channels shown, between the cursors (or the view when
   cursors are off), to CSV. Ctrl+P saves a PNG of the plots.
 - **Status bar:** samples in view, points drawn, values read and redraw time.
+
+## CAD section (0.6.0)
+Click **CAD** in the toolbar (Ctrl+2; **DATA** or Ctrl+1 goes back). The Data section stays as it
+was, with its file still open. The CAD libraries load the first time you open CAD, so the Data
+section starts as fast as before. Nothing in CAD edits, converts or uploads a file.
+
+- **Open:** CAD > Open CAD files (Ctrl+O while in CAD), CAD > Open folder (a Gerber set, or a
+  folder of CAD files), or drop files on the window. Each file gets a tab; the library on the
+  left keeps recent files by kind. Dropping a CAD file while in Data switches to CAD.
+- **3D (STEP, IGES, BREP, STL, OBJ, PLY, 3MF, glTF/GLB, OFF, VTK, VRML, COLLADA):** studio
+  light with soft shadows and ambient occlusion, the colours and part names from the file,
+  parts tree with tick boxes, Explode, Lift selected (a lid), See-through, Section (X, Y or Z
+  with flip), preset views, Measure (two clicks), Picture (PNG). Point at a part for its name,
+  assembly path, colour and size; click it for everything the file says.
+  When a file has no colours (STL, most OBJ) parts are drawn in neutral grey, and the notes
+  under the details say so. STL, OBJ and PLY have no units: millimetres are assumed and said.
+  glTF is in metres and shown in millimetres.
+  On a PC without a 3D graphics driver the studio shadows start switched off (STUDIO turns them on).
+- **PCB (KiCad .kicad_pcb, Gerber + drill folder or zip):** 2D LAYOUT (realistic, top or
+  bottom, in the mask, silkscreen and finish colours from the file, or LAYER COLOURS with
+  each layer on or off), 3D BOARD (the board with every part's 3D model placed as in KiCad;
+  hover a part for reference, value, footprint, any other fields such as part numbers, side,
+  position and rotation), and SCHEMATIC when the .kicad_sch is next to the board.
+  3D models are found in the board's folder, KiCad's 3D library when KiCad is installed
+  (KICAD*_3DMODEL_DIR), and folders you add in CAD > 3D model folders for boards. A part
+  whose model isn't found is a flat grey block over its pads, and the notes count them.
+  The text on chips is the Value field from the file, not a real marking.
+  Gerbers carry no thickness or colours: 1.6 mm and green are assumed and said.
+- **Schematic (.kicad_sch):** all sheets of a hierarchy, sheet picker, point at a symbol for
+  its fields, Find part (for example U3).
+- **2D (DXF, DWG, PDF, SVG, images):** DXF with its layers (tick to hide), layouts and the
+  file's own colours, on black or white paper; binary DXF too. DWG needs the free ODA File
+  Converter installed; without it the message says so. PDF drawings stay vector at any zoom.
+  Measure in the file's units.
+- **Closed formats** (SolidWorks, CATIA, Creo, NX, Inventor, Parasolid, JT, Fusion, Altium,
+  Allegro, Eagle, OrCAD, eDrawings) have no open reader. Opening one says which export to ask
+  for (STEP, DXF/PDF or Gerber).
+- **Looks:** CAD follows View > Theme (Light, Medium, Dark), including the 3D studio backdrop.
 
 ## Calculated channels (Calc menu)
 - **Formula channel:** Calc > New calculated channel (Ctrl+N, or the ƒ+ Calc button). Give it
@@ -215,6 +256,10 @@ magd_view/
                       script_panel, figure_window, theme,
                       brand (Mag-D View icon and Mag-D logo, built in as SVG)
   live/base.py        LiveSource hook (live streaming on hold)
+  ui/sections.py      the DATA | CAD switch (CAD loads on first use)
+  cad/                CAD section: formats (what opens), load3d (STEP/IGES/BREP via OpenCascade,
+                      meshes via trimesh), kicad (boards, 3D board, board pictures), schematic,
+                      gerber, draw2d (DXF/DWG), model (parts), ui/ (section, view3d, view2d, pcbview)
 tests/                pytest, uses sample-data/
 tools/                make_big.py, perf_check.py, make_catman_bin.py (writes a test .bin)
 assets/               magd-view.ico (icon, 16 to 256 px), magd-view.svg/.png, Mag-D logo (SVG, PNG)
@@ -230,12 +275,16 @@ assets/               magd-view.ico (icon, 16 to 256 px), magd-view.svg/.png, Ma
 - catman .bin: not yet checked on a real QuantumX recording, on catman versions other than
   format ID 5012, or on 32-bit float exports from catman itself (only our own test file).
   Packed 16-bit integer exports are skipped.
-- The .exe has been built and started only on Linux here (one file, 89 MB); `build_exe.bat`
-  is untested on Windows until it runs on MadG.
+- The .exe has been built and started only on Linux here; `build_exe.bat` is untested on
+  Windows until it runs on MadG. With the CAD libraries the .exe is much bigger than 0.5.1's.
+- CAD: Altium, Eagle and other closed board formats need Gerbers or a KiCad import; DWG needs
+  the ODA File Converter; KiCad 5 and older files need saving in KiCad 6 or newer; knock-out
+  text and coloured text in KiCad files are drawn as plain text; images placed in a KiCad
+  schematic are not drawn yet.
 
 ## Documentation
 - [docs/CHANGELOG.md](docs/CHANGELOG.md): what changed in each version
 - [docs/DESIGN.md](docs/DESIGN.md): how it works, file formats, memory sizing, known limits
 - [docs/BUILD.md](docs/BUILD.md): testing, building the .exe and releasing
 - [docs/ROADMAP.md](docs/ROADMAP.md): ideas not built yet
-- [docs/screenshots](docs/screenshots): screenshots from 0.3.0 to 0.5.1 (formula dialog, script panel, medium and light looks)
+- [docs/screenshots](docs/screenshots): screenshots from 0.3.0 to 0.6.0 (formula dialog, script panel, looks, CAD section on open-source designs)

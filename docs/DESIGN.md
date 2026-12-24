@@ -75,6 +75,28 @@ viewers; no code from any other viewer is used.
   pyqtgraph's defaults. `MainWindow.set_theme` then redraws the plots, recolours stock traces,
   re-colours the script panel's code and every open script plot window, and saves the choice.
 
+## CAD section (0.6.0)
+- One window, two sections. `ui/sections.py` puts the existing central widget into a stack and
+  adds the DATA | CAD switch after the logo. `magd_view.cad` is imported only when CAD is first
+  opened (`cad.create_section`), so the Data section's start-up and memory are unchanged and it
+  still works where the CAD libraries are missing. In CAD the Data actions are disabled and
+  their menus and toolbar buttons hidden; leaving CAD restores exactly what was enabled before.
+- Reading is always off the screen thread (`cad/ui/common.run_in_thread`, results delivered back
+  through a QObject on the screen thread). Widgets are only made on the screen thread.
+- 3D: OpenCascade XCAF reads STEP/IGES/BREP with the assembly tree, names and colours, meshed per
+  face so colours stay per face. Meshes come in through trimesh (glTF converted from metres).
+  Everything becomes `cad/model.Assembly` of `Part`s (mesh with per-cell RGB, props, path).
+  `cad/ui/view3d.Viewer3D` draws it with PyVista/VTK: PBR, image-based light from a soft-box
+  cubemap, key/fill/head lights, floor, shadows and SSAO (off when the OpenGL is software-only).
+- KiCad: gerbonara parses boards and schematics (a few KiCad 8 details it doesn't know, like
+  portrait paper, knock-out text, bare bold flags and font colours, are smoothed in memory
+  first; nothing is written back). Board pictures are built from the copper, mask, silk and
+  drill layers rastered separately and mixed in the file's colours (one combined SVG was up to
+  60x slower). Part models are placed with the footprint's offset, scale and rotation read
+  from the file text. Schematics are drawn by our own SVG writer in KiCad's colours.
+- 2D: ezdxf's drawing add-on into a QGraphicsScene (layers, layouts, file colours); PDF with
+  QtPdf; SVG with QtSvg.
+
 ## Memory sizing (float32)
 | Rate | Per channel per hour |
 |---|---|

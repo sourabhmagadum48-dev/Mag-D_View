@@ -12,3 +12,7 @@ Ideas discussed, not started. Nothing here is committed to.
 - TDMS copy of CSV files for faster repeat opens; saved workspaces.
 - Draggable markers.
 - Live streaming (on hold; hook in `magd_view/live/base.py`).
+- CAD: images placed in KiCad schematics; knock-out text; Altium/Eagle board import;
+  STEP AP242 PMI (dimensions shown in the model); bundling the ODA File Converter is not allowed,
+  so DWG keeps needing it installed.
+- CAD: put a board inside its enclosure when both are opened (align by mounting holes).
