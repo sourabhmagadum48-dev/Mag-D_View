@@ -311,3 +311,24 @@ def test_add_file_goto_and_double_click(app, win, tmp_path):
     iw = v3.plotter.interactor
     QTest.mouseDClick(iw, Qt.LeftButton, Qt.NoModifier, QPoint(iw.width() // 2, iw.height() // 2)); pump(app); pump(app)
     assert v3.plotter.camera.distance < d0
+
+
+def test_board_replaces_stand_ins_in_case(app, win):
+    """0.6.2: adding a KiCad board to a case that has its own simple PCB places the board there and hides the
+    stand-in blocks named like the board's parts."""
+    import numpy as np, pyvista as pv
+    from magd_view.cad.model import Part, Assembly
+    from magd_view.cad.ui.view3d import Viewer3D
+    def box(b, rgb):
+        m = pv.Box(bounds=b).triangulate(); m.cell_data["rgb"] = np.tile(np.array(rgb, np.uint8), (m.n_cells, 1)); return m
+    case = Assembly("case", [Part("base", box((0, 120, 0, 80, 0, 3), (51, 64, 76))),
+                             Part("PCB", box((200, 250, 300, 330, 10, 11.6), (40, 120, 80))),
+                             Part("R1", box((210, 214, 310, 312, 11.6, 13), (150, 150, 155)))], "STEP")
+    v = Viewer3D(); v.resize(900, 600); v.show(); pump(app)
+    v.set_assembly(case); pump(app)
+    v.add_file(os.path.join(FIX, "tiny.kicad_pcb")); pump(app)
+    assert not any(a.GetVisibility() for i in (1, 2) for a in v.actors[i])        # case PCB and R1 stand-in hidden
+    board = next(i for i, p in enumerate(v.asm.parts) if p.name == "Board")
+    bb = v.asm.parts[board].mesh.bounds
+    assert abs(bb[4] - 10) < 0.01 and abs((bb[0] + bb[1]) / 2 - 225) < 0.5 and abs((bb[2] + bb[3]) / 2 - 315) < 0.5
+    v.close_view()

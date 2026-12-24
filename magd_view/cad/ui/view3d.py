@@ -21,13 +21,15 @@ def _env_dir():
     if _ENV_DIR and os.path.isdir(_ENV_DIR):
         return _ENV_DIR
     from PIL import Image
-    d = tempfile.mkdtemp(prefix="magd_env2_"); N = 128
+    d = tempfile.mkdtemp(prefix="magd_env3_"); N = 128
     a = (np.arange(N) + .5) / N * 2 - 1; u, v = np.meshgrid(a, -a); one = np.ones_like(u)
     faces = {"posx": (one, v, -u), "negx": (-one, v, u), "posy": (u, one, -v), "negy": (u, -one, v), "posz": (u, v, one), "negz": (-u, v, -one)}
     for f, (x, y, z) in faces.items():
         n = np.sqrt(x * x + y * y + z * z); x, y, z = x / n, y / n, z / n
         # +y here is "up"; the renderer is told that it is the world's +Z (models are Z-up).
-        base = np.where(y > 0, 0.42 + 0.16 * y, 0.30 + 0.12 * (1 + y))      # soft white studio walls; the boxes add highlights
+        # The map is read as sRGB, so walls must be fairly bright or metals (which only show what they reflect)
+        # come out dark: 0.42 here was about 8% light after decoding.
+        base = np.where(y > 0, 0.78 + 0.12 * y, 0.62 + 0.14 * (1 + y))      # soft white studio walls; the boxes add highlights
         for lx, ly, lz, sz, k in ((0.0, 1.0, 0.15, 0.22, 2.0),      # big soft box overhead (main light)
                                   (0.55, 0.55, 0.62, 0.10, 1.6),    # front-left strip
                                   (-0.65, 0.35, -0.65, 0.08, 1.1),  # back-right rim strip
@@ -40,13 +42,30 @@ def _env_dir():
     return d
 
 
+def srgb_to_linear(rgb):
+    c = np.asarray(rgb, np.float32) / 255.0
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).astype(np.float32)
+
+
 def material_groups(mesh, part, span):
     """Split a small part (an electronic component or a fastener) into metal, gold and plastic surfaces by
     the colours its file gives them, so pins and shells shine like metal and bodies stay plastic.
     Large parts (enclosures, plates) keep one material: a light grey lid is not chrome."""
+    import re
+    name = (part.name or "").lower()
+    # STEP files carry no materials. Finish by what the part is called, the way a CAD renderer guesses:
+    # fasteners and standoffs are metal, enclosure shells are painted metal (a soft sheen, not chrome).
+    if not part.metallic and re.search(r"standoff|spacer|screw|bolt|nut\b|washer|pem|rivet|insert", name):
+        return [(mesh, 1.0, 0.32)]
+    if not part.metallic and re.search(r"\b(base|lid|cover|case|enclosure|housing|chassis|bracket|panel)\b|_(base|lid)\b", name):
+        return [(mesh, 0.35, 0.38)]
     rgb = np.asarray(mesh.cell_data["rgb"], np.float32) / 255.0
     b = mesh.bounds
-    small = max(b[1] - b[0], b[3] - b[2], b[5] - b[4]) < 0.2 * span
+    size = max(b[1] - b[0], b[3] - b[2], b[5] - b[4])
+    n_cols = len(np.unique(np.asarray(mesh.cell_data["rgb"]).reshape(-1, 3), axis=0)) if len(rgb) else 0
+    # A component opened on its own (a D-sub, a pin header) fills the whole view, so "small next to the rest"
+    # isn't enough: a part with several colours that is component-sized (under 80 mm) is split too.
+    small = size < 0.2 * span or (size < 80 and n_cols >= 2)
     if part.metallic or not small or not len(rgb):
         return [(mesh, part.metallic, part.roughness)]
     mx, mn = rgb.max(1), rgb.min(1); sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
@@ -203,6 +222,7 @@ class Viewer3D(QWidget):
         pl = self.plotter
         pl.clear_actors() if hasattr(pl, "clear_actors") else pl.clear()
         self.actors, self.part_of, self.lift, self.selected = [], {}, {}, set()
+        self._picker = None
         self.extra = []
         self._clear_measure()
         b = np.array(asm.bounds()); c = np.array([(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2])
@@ -221,7 +241,11 @@ class Viewer3D(QWidget):
                     a.prop.SetBaseColorTexture(t)
                 else:
                     for sub, metal, rough in material_groups(mm, p, self.span):
-                        a = pl.add_mesh(sub, scalars="rgb", rgb=True, pbr=True, roughness=rough, metallic=metal,
+                        # File colours are sRGB, but VTK's PBR shader takes colour scalars as linear light and
+                        # brightens them again on output: a dark slate case (#33404c) came out light grey.
+                        if "rgb" in sub.cell_data and "rgb_lin" not in sub.cell_data:
+                            sub.cell_data["rgb_lin"] = srgb_to_linear(sub.cell_data["rgb"])
+                        a = pl.add_mesh(sub, scalars="rgb_lin", rgb=True, pbr=True, roughness=rough, metallic=metal,
                                         smooth_shading=True, opacity=p.opacity, render=False, reset_camera=False, show_scalar_bar=False)
                         acts.append(a)
                     a = None
@@ -276,23 +300,15 @@ class Viewer3D(QWidget):
 
     def _moving(self, *a):
         self._settle_timer.stop()
-        if self._sharp:
-            try:
-                self.plotter.enable_anti_aliasing("fxaa"); self._sharp = False
-            except Exception:
-                pass
 
     def _still(self, *a):
         self._settle_timer.start(250)
 
     def settle(self):
-        """When the view stops moving, draw it once more with 4x supersampling (fine pins and text sharpen)."""
-        if self.asm is None or not self.b_quality.isChecked() or self._light_only():
-            return
-        try:
-            self.plotter.enable_anti_aliasing("ssaa"); self._sharp = True; self._render()
-        except Exception:
-            pass
+        """Kept as a hook. 0.6.1 switched to 4x supersampling here and back to FXAA on every move; each switch
+        added drawing passes on top of the shadow and occlusion passes, so the view got slower with every
+        zoom until it hung. Edges stay smoothed by FXAA, which costs almost nothing."""
+        return
 
     def _facts(self):
         a = self.asm; sx, sy, sz = a.size()
@@ -435,7 +451,13 @@ class Viewer3D(QWidget):
         pl = self.plotter; self.quality = on
         try:
             if on:
-                pl.enable_shadows(); pl.enable_ssao(radius=max(self.span * 0.015, 0.3), bias=max(self.span * 0.002, 0.02), kernel_size=64, blur=True)
+                r, b = max(self.span * 0.015, 0.3), max(self.span * 0.002, 0.02)
+                pl.enable_shadows(); pl.enable_ssao(radius=r, bias=b, kernel_size=16, blur=True)
+                # pyvista keeps the first SSAO pass, so a later model would get the first model's shading
+                # radius (too wide or too thin); set it for this model.
+                ssao = getattr(getattr(pl.renderer, "_render_passes", None), "_ssao_pass", None)
+                if ssao is not None:
+                    ssao.SetRadius(r); ssao.SetBias(b)
             else:
                 pl.disable_shadows(); pl.disable_ssao()
         except Exception:
@@ -709,22 +731,54 @@ class Viewer3D(QWidget):
         first = self.asm.name or "First file"
         for p in self.asm.parts:
             p.group = p.group or first
-        a, b = np.array(self.asm.bounds()), np.array(new.bounds())
-        overlap = a[0] <= b[1] and b[0] <= a[1] and a[2] <= b[3] and b[2] <= a[3]
-        shift = np.zeros(3)
-        if not overlap:
-            shift[:2] = [(a[0] + a[1]) / 2 - (b[0] + b[1]) / 2, (a[2] + a[3]) / 2 - (b[2] + b[3]) / 2]
+        def move(fn):
+            for p in new.parts:
+                if p.mesh is not None: p.mesh = fn(p.mesh)
+                p.textured = [(fn(tm), img) for tm, img in (p.textured or [])]
+                if p.labels is not None: p.labels = fn(p.labels)
+        hide = []
+        target = None
+        if path.lower().endswith(".kicad_pcb"):
+            # The case file may carry its own simple PCB and stand-in parts (named like the board's references).
+            # Put the real board where the case's PCB is, and hide the stand-ins the real board replaces.
+            for i, p in enumerate(self.asm.parts):
+                if p.mesh is not None and p.name.split(":")[0].strip().lower() in ("pcb", "board"):
+                    target = i; break
+        overlap = True
+        if target is not None:
+            tb = np.array(self.asm.parts[target].mesh.bounds); bb = np.array(new.parts[0].mesh.bounds)
+            tx, ty = tb[1] - tb[0], tb[3] - tb[2]; bx, by = bb[1] - bb[0], bb[3] - bb[2]
+            if abs(tx - by) + abs(ty - bx) < abs(tx - bx) + abs(ty - by):
+                c0 = ((bb[0] + bb[1]) / 2, (bb[2] + bb[3]) / 2, 0)
+                move(lambda m: m.rotate_z(90, point=c0, inplace=False))
+                bb = np.array(new.parts[0].mesh.bounds)
+            shift = np.array([(tb[0] + tb[1]) / 2 - (bb[0] + bb[1]) / 2, (tb[2] + tb[3]) / 2 - (bb[2] + bb[3]) / 2, tb[4] - bb[4]])
+            move(lambda m: m.translate(shift, inplace=False))
+            refs = {p.name.strip().upper() for p in new.parts}
+            hide = [target] + [i for i, p in enumerate(self.asm.parts)
+                               if i != target and p.name.split(":")[0].strip().upper() in refs]
+        else:
+            a, b = np.array(self.asm.bounds()), np.array(new.bounds())
+            overlap = a[0] <= b[1] and b[0] <= a[1] and a[2] <= b[3] and b[2] <= a[3]
+            if not overlap:
+                shift = np.array([(a[0] + a[1]) / 2 - (b[0] + b[1]) / 2, (a[2] + a[3]) / 2 - (b[2] + b[3]) / 2, 0])
+                move(lambda m: m.translate(shift, inplace=False))
         for p in new.parts:
-            if shift.any():
-                if p.mesh is not None: p.mesh = p.mesh.translate(shift, inplace=False)
-                p.textured = [(tm.translate(shift, inplace=False), img) for tm, img in (p.textured or [])]
-                if p.labels is not None: p.labels = p.labels.translate(shift, inplace=False)
             p.path = (stem,) + tuple(p.path or (p.name,)); p.group = p.group or stem
-        notes = list(self.asm.notes) + [f"Added {os.path.basename(path)}" + ("" if overlap else
-                 ": the two files don't share an origin, so it is centred over the first in X and Y")]
+        msg = f"Added {os.path.basename(path)}"
+        if target is not None:
+            msg += (f": placed on the case's {self.asm.parts[target].name}; hid {len(hide)} simple stand-in part(s) it replaces "
+                    "(tick them in the parts list to see them again)")
+        elif not overlap:
+            msg += ": the two files don't share an origin, so it is centred over the first in X and Y"
+        notes = list(self.asm.notes) + [msg]
         merged = Assembly(self.asm.name + " + " + stem, list(self.asm.parts) + list(new.parts), self.asm.fmt, self.asm.units, notes, dict(self.asm.facts))
         QApplication.restoreOverrideCursor()
         self.set_assembly(merged)
+        for i in hide:
+            it = self._item_for(i)
+            if it is not None:
+                it.setCheckState(0, Qt.Unchecked)
 
     def _shown_bounds(self):
         """Bounds of the parts on screen (never the floor), so Fit frames the model."""
@@ -763,13 +817,23 @@ class Viewer3D(QWidget):
         self._hover_timer.start(70)
 
     def _pick(self, xy):
+        """Which part is under the pointer. 0.6.1 asked the graphics card to redraw the whole scene for every
+        hover (about as slow as a frame with shadows), which made the view hang; now a ray is cast against
+        per-part search trees built once per model, which takes about a millisecond."""
         import vtk
-        p = vtk.vtkPropPicker()          # reads the drawn frame: fast on any size of model
-        hit = p.Pick(xy[0], xy[1], 0, self.plotter.renderer)
-        if not hit:
-            p = vtk.vtkCellPicker(); p.SetTolerance(0.0005)   # no frame to read (some drivers, off-screen): cast a ray
-            hit = p.Pick(xy[0], xy[1], 0, self.plotter.renderer)
-        if hit:
+        if getattr(self, "_picker", None) is None:
+            cp = vtk.vtkCellPicker(); cp.SetTolerance(0.0005); cp.PickFromListOn()
+            for acts in self.actors:
+                for a in acts:
+                    cp.AddPickList(a)
+                    try:
+                        loc = vtk.vtkStaticCellLocator(); loc.SetDataSet(a.GetMapper().GetInput()); loc.BuildLocator()
+                        cp.AddLocator(loc)
+                    except Exception:
+                        pass
+            self._picker = cp
+        p = self._picker
+        if p.Pick(xy[0], xy[1], 0, self.plotter.renderer):
             a = p.GetActor()
             if a is not None and id(a) in self.part_of:
                 return self.part_of[id(a)], p.GetPickPosition()
@@ -841,8 +905,8 @@ class Viewer3D(QWidget):
 
     def _measure_click(self, xy):
         import vtk, pyvista as pv
-        cp = vtk.vtkCellPicker(); cp.SetTolerance(0.0005)
-        if not cp.Pick(xy[0], xy[1], 0, self.plotter.renderer):
+        self._pick(xy); cp = self._picker
+        if cp is None or cp.GetActor() is None or id(cp.GetActor()) not in self.part_of:
             return
         pt = np.array(cp.GetPickPosition())
         pt, snapped = self._snap(cp, pt, xy)

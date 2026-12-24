@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.2 (Dec 24, 2026)
+Fixes from running 0.6.1 on MadG, and checks against 17 free KiCad part models (D-subs, headers, IDC,
+Molex KK, terminal blocks, SOIC, LQFP, DIP, relay, crystal, capacitors, USB-C, RJ45, push button), the
+Kokio case and OpenCascade samples. Approved on Dec 24.
+- Fixed: the 3D view lagged and hung. Pointing at a part asked the graphics card to redraw the whole scene
+  with shadows to find it; parts are now found by a ray against search trees built once per model
+  (about 1 ms). The sharpen-when-still step switched to 4x supersampling and back on every move and left
+  extra drawing passes behind, so the view got slower with use; it is gone (FXAA stays). The soft
+  shading pass does a quarter of the work, and its radius now fits each model (it kept the first one's).
+- Fixed: dark colours came out light (a slate #33404c case looked light grey). File colours are sRGB;
+  the renderer took them as linear light. Colours now match the file.
+- Fixed: gold pins and nickel shells looked like matte plastic when a connector or chip was opened on its
+  own; metal finishes now apply to any component-sized part with several colours. The studio light map
+  was too dim for metals to reflect; it is brighter.
+- Finishes by part name: standoffs, screws, nuts and inserts are metal; parts named base, lid, cover,
+  case, enclosure, housing, chassis, bracket or panel get a painted-metal sheen. STEP files hold no materials.
+- ADD FILE with a KiCad board on a case that has its own simple PCB part: the board goes where that PCB
+  is (turned to match), and the case's stand-in blocks named like the board's parts (J1, U26, C7 ...) are
+  hidden. Tick them in the parts list to see them again.
+- setup_windows.bat: when winget has no ODA package ("No package found"), setup opens ODA's own download
+  page instead of saying Done.
+
 ## 0.6.1 (Dec 24, 2026)
 Fixes from running 0.6.0 on a real PC, a more realistic 3D look, and layout changes, all approved on Dec 24.
 - Fixed: DATA could not be clicked after going into CAD (entering CAD disabled the switch itself).

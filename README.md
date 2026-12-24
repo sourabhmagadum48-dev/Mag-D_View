@@ -1,4 +1,4 @@
-# Mag-D View 0.6.1: offline viewer for big test data and CAD files
+# Mag-D View 0.6.2: offline viewer for big test data and CAD files
 
 Part of the Mag-D tools. Earlier builds were called Mad G Viewer.
 0.3.0 brought the graphite look: black and dark gray, white HUD lines, logo G and icon 7,
@@ -14,7 +14,8 @@ bigger than 32 MB failing to open. 0.5.0 adds calculated channels: formulas
 Medium, between Light and Dark. 0.6.0 adds the CAD section: a DATA | CAD switch in the toolbar
 opens a view-only viewer for 3D models, 2D drawings, PCB boards and schematics. 0.6.1 fixes
 measure, see-through, the DATA button and blank tabs, adds a theme switch at the top right, a side
-list of open files, a check before switching sections, and a more realistic 3D look.
+list of open files, a check before switching sections, and a more realistic 3D look. 0.6.2 fixes a 3D lag, true
+colours for dark parts, metal pins on single parts, and puts a KiCad board into its case file.
 
 A fast viewer for large test data files. It opens TDMS, CSV and HBM catman .bin files, keeps every
 channel in memory as 32-bit floats, and draws only the min and max of each pixel
@@ -99,7 +100,9 @@ section starts as fast as before. Nothing in CAD edits, converts or uploads a fi
   See-through with nothing selected makes the case clear and keeps the parts inside solid.
   GO TO frames a group of parts (Connectors, Chips, Relays and so on); double-click a part to zoom
   to it; FULL SCREEN (Esc comes back); ADD FILE puts a second 3D file or KiCad board in the same
-  view, for example the board inside its enclosure (files that share an origin line up). Point at a part for its name,
+  view, for example the board inside its enclosure (files that share an origin line up). When the case
+  file has its own simple PCB part, the KiCad board is placed on it and the case's stand-in blocks
+  named like the board's parts are hidden. Point at a part for its name,
   assembly path, colour and size; click it for everything the file says.
   When a file has no colours (STL, most OBJ) parts are drawn in neutral grey, and the notes
   under the details say so. STL, OBJ and PLY have no units: millimetres are assumed and said.

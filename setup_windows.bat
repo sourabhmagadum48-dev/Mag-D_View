@@ -15,11 +15,16 @@ echo ODA's terms: free to use; if your company is not an ODA member, only for no
 echo Check with your CAD or IT team before using it for work drawings.
 choice /c YN /n /m "Start ODA's installer now? [Y/N] "
 if errorlevel 2 goto :done
-where winget >nul 2>nul && (
-  winget install --id OpenDesignAlliance.ODAFileConverter -e --source winget --interactive
-  goto :done
-)
-echo Opening ODA's download page. Download the Windows installer there and run it.
+rem 0.6.1 relied on winget, which on some PCs has no ODA package ("No package found"). Try it, and if it
+rem doesn't install anything, open ODA's own download page instead of saying Done.
+where winget >nul 2>nul || goto :oda_page
+winget install --id OpenDesignAlliance.ODAFileConverter -e --source winget --interactive
+if errorlevel 1 goto :oda_page
+if exist "%ProgramFiles%\ODA\ODAFileConverter*" goto :oda_have
+:oda_page
+echo.
+echo Opening ODA's download page in your browser. Download "ODA File Converter" for Windows 64-bit,
+echo run the installer, and accept ODA's terms there. Mag-D View finds it by itself afterwards.
 start "" "https://www.opendesign.com/guestfiles/oda_file_converter"
 goto :done
 :oda_have
