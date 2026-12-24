@@ -73,18 +73,23 @@ class PyHighlighter(QSyntaxHighlighter):
 
     def __init__(self, doc):
         super().__init__(doc)
+        self.restyle(False)
 
+    def restyle(self, redo=True):
+        """Colours of the current look (theme.CODE); redo=True colours the text again."""
         def fmt(color, italic=False):
             f = QTextCharFormat()
             f.setForeground(QColor(color))
             f.setFontItalic(italic)
             return f
-        light = theme.NAME == "light"
-        self.rules = [(re.compile(self.KW), fmt("#7b1fa2" if light else "#c792ff")),
-                      (re.compile(self.API), fmt("#0277bd" if light else "#4fc3f7")),
-                      (re.compile(r"\b\d+(\.\d+)?([eE][-+]?\d+)?\b"), fmt("#9e7c00" if light else "#ffd166")),
-                      (re.compile(r"[rbf]?(\"[^\"]*\"|'[^']*')"), fmt("#2e7d32" if light else "#a5d6a7")),
-                      (re.compile(r"#.*$"), fmt("#6b7178" if light else "#7d8288", True))]
+        c = theme.CODE
+        self.rules = [(re.compile(self.KW), fmt(c["keyword"])),
+                      (re.compile(self.API), fmt(c["api"])),
+                      (re.compile(r"\b\d+(\.\d+)?([eE][-+]?\d+)?\b"), fmt(c["number"])),
+                      (re.compile(r"[rbf]?(\"[^\"]*\"|'[^']*')"), fmt(c["string"])),
+                      (re.compile(r"#.*$"), fmt(c["comment"], True))]
+        if redo:
+            self.rehighlight()
 
     def highlightBlock(self, text):
         for rx, f in self.rules:
@@ -123,7 +128,9 @@ class Editor(QPlainTextEdit):
             return
         block = self.document().findBlockByNumber(line - 1)
         sel = QTextEdit.ExtraSelection()
-        sel.format.setBackground(QColor(255, 75, 31, 70))
+        c = QColor(theme.FLAME)
+        c.setAlpha(70)
+        sel.format.setBackground(c)
         sel.format.setProperty(QTextFormat.FullWidthSelection, True)
         sel.cursor = self.textCursor()
         sel.cursor.setPosition(block.position())
@@ -438,6 +445,13 @@ class ScriptPanel(QDockWidget):
                 self.say(n + "\n")
             self.say(f"Done in {res.seconds:.2f} s\n")
         self.finished.emit(res)
+
+    def apply_theme(self):
+        """Colour the code in the current look (the rest follows the app's style sheet)."""
+        self.editor.hl.restyle()
+        sel = self.editor.extraSelections()
+        if sel:
+            self.editor.mark_line(self.editor.document().findBlock(sel[0].cursor.position()).blockNumber() + 1)
 
     def say(self, text):
         self.output.moveCursor(QTextCursor.End)

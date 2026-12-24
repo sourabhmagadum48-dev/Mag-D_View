@@ -32,7 +32,7 @@ def test_theme_switch(app, win):
     from magd_view.ui import theme
     view = win.menuBar().actions()[2].menu()
     sub = {a.text(): a.menu() for a in view.actions() if a.menu()}["Theme"]
-    assert texts(sub)[:2] == ["Dark", "Light"] and win.a_dark.isChecked()
+    assert texts(sub)[:3] == ["Light", "Medium", "Dark"] and win.a_dark.isChecked()
     assert win.a_theme.shortcut().toString() == "Ctrl+Shift+T"
     mine = win.channels[1]
     win.panel.set_color([mine], "#123456")            # picked by hand: stays
@@ -46,6 +46,9 @@ def test_theme_switch(app, win):
     s = win.plot.strip_index_of(stock.key)
     assert win.plot.strips[s].curves[stock.key].opts["pen"].color().name() == stock.color.lower()
     assert win.plot.glw.backgroundBrush().color().name() == "#ffffff"
+    win.a_theme.trigger()                             # light -> medium -> dark
+    pump(app)
+    assert theme.NAME == "medium" and win.a_medium.isChecked()
     win.a_theme.trigger()
     pump(app)
     assert theme.NAME == "dark" and stock.color == theme.TRACES["dark"][k] and mine.color == "#123456"

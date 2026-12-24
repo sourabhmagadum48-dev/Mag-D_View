@@ -1,4 +1,4 @@
-# Mag-D View 0.5.0: offline viewer for big test data
+# Mag-D View 0.5.1: offline viewer for big test data
 
 Part of the Mag-D tools. Earlier builds were called Mad G Viewer.
 0.3.0 brought the graphite look: black and dark gray, white HUD lines, logo G and icon 7,
@@ -10,7 +10,8 @@ start times from the Open dialog, labels each strip's Y axis with its units, and
 View > Show sample dots. 0.4.6 opens HBM catman binary (.bin) files. 0.4.7 adds a light
 theme, a plot-only view (F11, F2, Esc), a choice of overview channel, and fixes CSVs
 bigger than 32 MB failing to open. 0.5.0 adds calculated channels: formulas
-(Calc > New calculated channel) and a Python script panel (F8).
+(Calc > New calculated channel) and a Python script panel (F8). 0.5.1 adds a third look,
+Medium, between Light and Dark.
 
 A fast viewer for large test data files. It opens TDMS, CSV and HBM catman .bin files, keeps every
 channel in memory as 32-bit floats, and draws only the min and max of each pixel
@@ -27,7 +28,7 @@ Live streaming is on hold; `magd_view/live/base.py` is the hook for it.
 
 ## Make the .exe (Windows only)
 Double-click `build_exe.bat`. It runs `setup_windows.bat` first if there is no `.venv`,
-installs PyInstaller, and builds **`dist\MagD-View-v<version>.exe`** (for example `MagD-View-v0.5.0.exe`): one file with the Mag-D View
+installs PyInstaller, and builds **`dist\MagD-View-v<version>.exe`** (for example `MagD-View-v0.5.1.exe`): one file with the Mag-D View
 icon built in and no console window. It takes a few minutes. Copy that one file anywhere
 and double-click it, or drop a .tdms, .csv or .bin file on it; Python is not needed to run it.
 The first start of a one-file .exe takes a few seconds while it unpacks. The `build`
@@ -49,8 +50,10 @@ py -3.12 -m venv .venv
 - **Overview bar:** under the plots. Click to jump there, or drag the highlighted box.
   The dropdown at its left picks the channel it shows; right-click a channel in the list >
   Show in overview does the same. The choice stays while you tick or untick others.
-- **Dark or light:** View > Theme > Dark or Light, or Ctrl+Shift+T. The app remembers it.
-  Stock trace colours follow the look; a colour you picked yourself stays.
+- **Light, medium or dark:** View > Theme > Light, Medium or Dark. Ctrl+Shift+T goes to the next
+  one (light, medium, dark, light...). The app remembers it; dark is the default. Windows,
+  dialogs, plots, the script panel and script plots all follow it. Stock trace colours follow the
+  look; a colour you picked yourself stays. The colours are in `magd_view/ui/palettes.py`.
 - **Plot only:** F11 hides the channel list, cursor table and toolbar and fills the screen.
   F2 shows the channel list over the plot (F2 again, or a click on the plot, hides it).
   Esc or F11 brings back the view as it was. Ctrl+B hides or shows just the channel list.
@@ -235,4 +238,4 @@ assets/               magd-view.ico (icon, 16 to 256 px), magd-view.svg/.png, Ma
 - [docs/DESIGN.md](docs/DESIGN.md): how it works, file formats, memory sizing, known limits
 - [docs/BUILD.md](docs/BUILD.md): testing, building the .exe and releasing
 - [docs/ROADMAP.md](docs/ROADMAP.md): ideas not built yet
-- [docs/screenshots](docs/screenshots): screenshots from 0.3.0 to 0.5.0 (formula dialog, script panel)
+- [docs/screenshots](docs/screenshots): screenshots from 0.3.0 to 0.5.1 (formula dialog, script panel, medium and light looks)

@@ -67,6 +67,14 @@ viewers; no code from any other viewer is used.
   in the trusted list (QSettings `scripts/trusted`) or they are one of the bundled examples. Scripts
   typed or saved in the panel are trusted. Nothing runs scripts automatically.
 
+## Looks (0.5.1)
+- `ui/palettes.py` holds the three looks (light, medium, dark) as plain colour values: UI colours,
+  stock trace colours (same position in each look, so a trace keeps its place) and code colours.
+  No Qt, so any part of the app, the CAD section included, can use the same colours.
+- `ui/theme.py` applies a look: module-level colour names, the app's style sheet and palette, and
+  pyqtgraph's defaults. `MainWindow.set_theme` then redraws the plots, recolours stock traces,
+  re-colours the script panel's code and every open script plot window, and saves the choice.
+
 ## Memory sizing (float32)
 | Rate | Per channel per hour |
 |---|---|

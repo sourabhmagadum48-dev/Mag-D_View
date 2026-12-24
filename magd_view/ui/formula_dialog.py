@@ -222,9 +222,7 @@ class FormulaDialog(QDialog):
         self.text.setFocus()
 
     def _say(self, text, ok):
-        col = "#7bd88f" if ok else theme.LIMIT
-        if theme.NAME == "light":
-            col = "#2e7d32" if ok else "#c62828"
+        col = theme.OK if ok else theme.BAD
         self.check_line.setStyleSheet(f"font-family:{MONO}; color:{col};")
         self.check_line.setText(("✓  " if ok else "✗  ") + text)
 

@@ -1,39 +1,28 @@
-"""Mag-D View look: graphite (black, grays and white, red marker), matching logo G and icon 7.
-Brand art is in brand.py."""
+"""Mag-D View looks (light, medium, dark graphite), applied to the whole app. The colours are in
+palettes.py; brand art is in brand.py."""
 import sys
 
 from PySide6.QtGui import QColor, QPalette
 
-# The two looks. Dark (graphite) is the default; light is for printouts and bright rooms.
-PALETTES = {
-    "dark": dict(BG="#0b0b0c", PANEL="#141516", PANEL2="#1a1b1d", ALT="#111213", LINE="#2c2e31",
-                 BTN="#1d1e20", BTN_EDGE="#3a3c40", TEXT="#e6e6e6", MUTE="#9a9da1", DISABLED="#5c5f63",
-                 ACC="#d9dcdf", ACC_SOFT="#ffffff", FLAME="#ff4b1f", MARK="#e6e1c5", LIMIT="#ffb020"),
-    "light": dict(BG="#ffffff", PANEL="#f2f3f5", PANEL2="#e8eaed", ALT="#f7f8fa", LINE="#cfd3d9",
-                  BTN="#ffffff", BTN_EDGE="#b9bec6", TEXT="#1b1d20", MUTE="#5c626b", DISABLED="#a3a8b0",
-                  ACC="#1f2933", ACC_SOFT="#000000", FLAME="#e0361a", MARK="#7a6a2f", LIMIT="#c77700"),
-}
-# Red is kept for cursor C1 and markers, so no trace is red.
-TRACES = {
-    "dark": ["#d9dcdf", "#ffb020", "#4fc3f7", "#f78fb3", "#c792ff", "#ffd166", "#ff8a5c", "#9ad1ff",
-             "#e6e1c5", "#80cbc4", "#b8c4d6", "#ef9a9a"],
-    "light": ["#1f2933", "#c77700", "#0277bd", "#c2185b", "#7b1fa2", "#9e7c00", "#e65100", "#1565c0",
-              "#6d4c41", "#00897b", "#455a64", "#8d6e63"],
-}
-THEMES = ("dark", "light")
+# The looks live in palettes.py (one place for the whole app, CAD section included).
+from .palettes import DEFAULT, LABELS, PALETTES, SYNTAX, THEMES, TRACES, next_theme  # noqa: F401
+
 NAME = "dark"
 TRACE_COLORS = list(TRACES["dark"])
 
 
 BG = PANEL = PANEL2 = ALT = LINE = BTN = BTN_EDGE = TEXT = MUTE = DISABLED = ""
 ACC = ACC_SOFT = FLAME = MARK = LIMIT = NAVY = SKY = QSS = ""
+OK = BAD = ""
+DARK_FRAME = True
+CODE = dict(SYNTAX["dark"])
 
 
 def set_palette(name):
     """Make `name` the current look: sets the colour names above and QSS."""
-    global NAME, NAVY, SKY, QSS
+    global NAME, NAVY, SKY, QSS, OK, BAD, DARK_FRAME
     global BG, PANEL, PANEL2, ALT, LINE, BTN, BTN_EDGE, TEXT, MUTE, DISABLED, ACC, ACC_SOFT, FLAME, MARK, LIMIT
-    name = name if name in PALETTES else "dark"
+    name = name if name in PALETTES else DEFAULT
     NAME = name
     p = PALETTES[name]
     BG, PANEL, PANEL2, ALT, LINE = p["BG"], p["PANEL"], p["PANEL2"], p["ALT"], p["LINE"]
@@ -41,12 +30,15 @@ def set_palette(name):
     ACC, ACC_SOFT, FLAME, MARK, LIMIT = p["ACC"], p["ACC_SOFT"], p["FLAME"], p["MARK"], p["LIMIT"]
     NAVY = BG
     SKY = ACC
+    OK, BAD, DARK_FRAME = p["OK"], p["BAD"], p["DARK_FRAME"]
     TRACE_COLORS[:] = TRACES[name]
+    CODE.clear()
+    CODE.update(SYNTAX[name])
     QSS = _qss()
 
 
 def default_trace_color(color):
-    """True when `color` is one of the stock trace colours of either look."""
+    """True when `color` is one of the stock trace colours of any look."""
     c = (color or "").lower()
     return any(c == x.lower() for t in TRACES.values() for x in t)
 
@@ -102,8 +94,8 @@ def app_icon():
 
 def saved_theme():
     from PySide6.QtCore import QSettings
-    v = QSettings("Mag-D", "Mag-D View").value("theme", "dark")
-    return v if v in PALETTES else "dark"
+    v = QSettings("Mag-D", "Mag-D View").value("theme", DEFAULT)
+    return v if v in PALETTES else DEFAULT
 
 
 def save_theme(name):
@@ -130,14 +122,15 @@ def apply(app, name=None):
 
 
 def dark_title_bar(widget):
-    """Windows 10/11: title bar that matches the look (dark or light); Windows 11: caption colour."""
+    """Windows 10/11: title bar that matches the look (dark frame for dark and medium); Windows 11:
+    caption colour."""
     if sys.platform != "win32":
         return
     try:
         import ctypes
         hwnd = int(widget.winId())
         dwm = ctypes.windll.dwmapi
-        on = ctypes.c_int(1 if NAME == "dark" else 0)
+        on = ctypes.c_int(1 if DARK_FRAME else 0)
         dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), ctypes.sizeof(on))
         r, g, b = (int(BG[i:i + 2], 16) for i in (1, 3, 5))
         colref = ctypes.c_int((b << 16) | (g << 8) | r)  # 0x00BBGGRR

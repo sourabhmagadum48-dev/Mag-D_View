@@ -171,12 +171,14 @@ class MainWindow(QMainWindow):
         self.a_hideall = A("Hide all channels", lambda: self.panel.hide_all())
         # theme and layout
         self.theme_group = QActionGroup(self)
-        self.a_dark = A("Dark", lambda: self.set_theme("dark"), checkable=True)
-        self.a_light = A("Light", lambda: self.set_theme("light"), checkable=True)
-        for a in (self.a_dark, self.a_light):
+        self.a_themes = {}
+        for name in theme.THEMES:          # Light, Medium, Dark
+            a = A(theme.LABELS[name], lambda _=False, n=name: self.set_theme(n), checkable=True)
             self.theme_group.addAction(a)
-        (self.a_light if theme.NAME == "light" else self.a_dark).setChecked(True)
-        self.a_theme = A("Switch dark or light", self.toggle_theme, "Ctrl+Shift+T")
+            self.a_themes[name] = a
+        self.a_light, self.a_medium, self.a_dark = (self.a_themes[n] for n in ("light", "medium", "dark"))
+        self.a_themes[theme.NAME].setChecked(True)
+        self.a_theme = A("Next theme (light, medium, dark)", self.toggle_theme, "Ctrl+Shift+T")
         self.a_chlist = A("Channel list", self.set_channel_list, "Ctrl+B", checkable=True)
         self.a_chlist.setChecked(True)
         self.a_plotonly = A("Plot only (full screen)", self.set_plot_only, "F11", checkable=True)
@@ -208,8 +210,8 @@ class MainWindow(QMainWindow):
                            self.a_yauto, None, self.a_grid, self.a_dots, None, self.a_hide, self.a_showall,
                            self.a_hideall, None, self.a_chlist, self.a_plotonly, self.a_peek, None))
         tm = vm.addMenu("Theme")
-        tm.addAction(self.a_dark)
-        tm.addAction(self.a_light)
+        for name in theme.THEMES:
+            tm.addAction(self.a_themes[name])
         tm.addSeparator()
         tm.addAction(self.a_theme)
         vm.aboutToShow.connect(self._sync_strip_actions)
@@ -241,11 +243,11 @@ class MainWindow(QMainWindow):
 
     # ----- theme
     def set_theme(self, name):
-        """Switch the whole app to the dark or light look and remember it."""
+        """Switch the whole app to the light, medium or dark look and remember it."""
         old = theme.NAME
         theme.apply(QApplication.instance(), name)
         theme.save_theme(theme.NAME)
-        (self.a_light if theme.NAME == "light" else self.a_dark).setChecked(True)
+        self.a_themes[theme.NAME].setChecked(True)
         if theme.NAME != old:
             for c in self.channels:   # stock colours follow the look; colours you picked stay
                 k = theme.trace_index(c.color)
@@ -256,9 +258,13 @@ class MainWindow(QMainWindow):
             self.readout.update_values(self.channels, *self.plot.cur)
             self._style_hint()
             theme.dark_title_bar(self)
+            self.script.apply_theme()
+            self.figures = [w for w in self.figures if w.isVisible()]
+            for w in self.figures:
+                w.apply_theme()
 
     def toggle_theme(self):
-        self.set_theme("light" if theme.NAME == "dark" else "dark")
+        self.set_theme(theme.next_theme(theme.NAME))
 
     # ----- channel list, plot only, peek
     def _make_hint(self):

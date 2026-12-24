@@ -24,6 +24,7 @@ class FigureWindow(QWidget):
         head.setObjectName("hud")
         v.addWidget(head)
         self.pw = pg.PlotWidget()
+        self.series = []        # (plot item, kind, colour slot)
         self.pw.setBackground(theme.BG)
         self.pw.showGrid(x=True, y=True, alpha=0.18)
         if fig.xlabel:
@@ -38,11 +39,13 @@ class FigureWindow(QWidget):
             col = theme.TRACE_COLORS[(k + 1) % len(theme.TRACE_COLORS)]
             x, y = it["x"], it["y"]
             if it["kind"] == "dots":
-                self.pw.plot(x, y, pen=None, symbol="o", symbolSize=4, symbolPen=None,
-                             symbolBrush=pg.mkBrush(col), name=it["name"] or None)
+                c = self.pw.plot(x, y, pen=None, symbol="o", symbolSize=4, symbolPen=None,
+                                 symbolBrush=pg.mkBrush(col), name=it["name"] or None)
+                self.series.append((c, "dots", k + 1))
             else:
                 c = self.pw.plot(x, y, pen=pg.mkPen(col, width=1.6), name=it["name"] or None)
                 c.setZValue(10)                       # lines over dots
+                self.series.append((c, "line", k + 1))
                 if x.size > 2 and np.all(np.diff(x) >= 0):   # thinning needs x in order
                     c.setDownsampling(auto=True, method="peak")
                     c.setClipToView(True)
@@ -55,6 +58,21 @@ class FigureWindow(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
+
+    def apply_theme(self):
+        """Redraw in the current look."""
+        self.pw.setBackground(theme.BG)
+        for ax in ("left", "bottom"):
+            a = self.pw.getAxis(ax)
+            a.setPen(pg.mkPen(theme.MUTE))
+            a.setTextPen(pg.mkPen(theme.MUTE))
+        for c, kind, slot in self.series:
+            col = theme.TRACE_COLORS[slot % len(theme.TRACE_COLORS)]
+            if kind == "dots":
+                c.setSymbolBrush(pg.mkBrush(col))
+            else:
+                c.setPen(pg.mkPen(col, width=1.6))
+        theme.dark_title_bar(self)
 
     def copy_picture(self):
         QApplication.clipboard().setPixmap(self.pw.grab())

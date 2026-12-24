@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1 (Dec 24, 2026)
+- Three looks: View > Theme > Light, Medium or Dark. Medium is a mid-grey graphite between the
+  other two. Ctrl+Shift+T goes light, medium, dark and round again. The app remembers the look;
+  dark stays the default.
+- Every part follows the look: windows, dialogs, plots, the formula dialog, the script panel's
+  code colours and script plot windows (they change at once when you switch).
+- All theme colours are in one file, `magd_view/ui/palettes.py` (no Qt), for every part of the app.
+
 ## 0.5.0 (Dec 24, 2026)
 Calculated channels, from the design approved on Dec 24.
 - Calc menu and two toolbar buttons (ƒ+ Calc, Script).
