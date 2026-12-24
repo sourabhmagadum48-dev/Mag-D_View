@@ -2,6 +2,7 @@
 
 Ideas discussed, not started. Nothing here is committed to.
 
+- LabVIEW raw .bin files (needs the channel count, data type and rate from the user).
 - Fix blank cells in CSV files (columns shift today).
 - CSV with mixed rates: read sparse columns without filling every row.
 - Show the C1 to C2 time gap on the graph itself (today it is in the readout's top line).

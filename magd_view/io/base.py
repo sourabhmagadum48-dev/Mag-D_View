@@ -34,7 +34,10 @@ def reader_for(path):
     if ext == ".tdms":
         from . import tdms_reader
         return tdms_reader
+    if ext == ".bin":
+        from . import catman_reader
+        return catman_reader
     if ext in (".csv", ".txt", ".dat"):
         from . import csv_reader
         return csv_reader
-    raise ValueError(f"Mag-D View can't open {ext or 'this'} files yet. It reads .tdms and .csv.")
+    raise ValueError(f"Mag-D View can't open {ext or 'this'} files yet. It reads .tdms, .csv and catman .bin.")

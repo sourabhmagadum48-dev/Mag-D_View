@@ -196,3 +196,38 @@ def test_csv_standard_layout_any_names_count_and_rate(tmp_path, rate, ncols, t_s
         assert abs(c.t0 - t_start) < dt * 1e-3          # starts at the file's first time, not 0
         assert abs(c.t_end - (t_start + (n - 1) * dt)) < dt * 1e-3
         assert not c.samples_axis
+
+
+def _csv_1000hz(path, seconds=20, nch=8):
+    t = np.arange(seconds * 1000) / 1000.0
+    cols = [t] + [10 + np.sin(t + k) for k in range(nch)]
+    with open(path, "w") as fh:
+        fh.write("Time," + ",".join(f"PT-{k}" for k in range(nch)) + "\n")
+        fh.write("Sec," + ",".join(["Bar (Abs)"] * nch) + "\n")
+        np.savetxt(fh, np.column_stack(cols), delimiter=",", fmt="%.6f")
+    return str(path), len(t)
+
+
+def test_csv_bigger_than_one_chunk_with_progress(tmp_path, monkeypatch):
+    """0.4.6 failed with "telling position disabled by next() call" on any CSV
+    bigger than one read chunk (32 MB), when the app passed a progress callback."""
+    from magd_view.io import csv_reader
+    path, n = _csv_1000hz(tmp_path / "big1000.csv")
+    monkeypatch.setattr(csv_reader, "CHUNK_BYTES", 64 * 1024)   # many chunks from a small file
+    seen = []
+    chans = csv_reader.load(path, csv_reader.list_channels(path),
+                            progress=lambda f, m: seen.append(f))
+    assert len(chans) == 8 and len(chans[0].data) == n
+    assert chans[0].dt == pytest.approx(0.001) and chans[0].t0 == pytest.approx(0.0)
+    assert np.allclose(chans[3].data[:5], 10 + np.sin(np.arange(5) / 1000.0 + 3), atol=1e-5)
+    assert len(seen) > 5 and seen == sorted(seen) and 0 < seen[-1] <= 1.0
+
+
+def test_csv_bigger_than_one_chunk_with_blank_lines(tmp_path, monkeypatch):
+    from magd_view.io import csv_reader
+    path, n = _csv_1000hz(tmp_path / "gaps.csv", seconds=5, nch=3)
+    with open(path, "a") as fh:
+        fh.write("\n\n\n")
+    monkeypatch.setattr(csv_reader, "CHUNK_BYTES", 4096)
+    chans = csv_reader.load(path, csv_reader.list_channels(path), progress=lambda f, m: None)
+    assert len(chans[0].data) == n

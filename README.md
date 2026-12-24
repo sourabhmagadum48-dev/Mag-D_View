@@ -1,4 +1,4 @@
-# Mag-D View 0.4.5: offline viewer for big test data
+# Mag-D View 0.4.7: offline viewer for big test data
 
 Part of the Mag-D tools. Earlier builds were called Mad G Viewer.
 0.3.0 brought the graphite look: black and dark gray, white HUD lines, logo G and icon 7,
@@ -7,9 +7,11 @@ limit lines, raw sample table and statistics. 0.4.1 reads the standard test CSV
 (row 1 channel names, row 2 units, column 1 time in seconds). 0.4.4 takes the legend
 off the plot; colours are changed in the channel list. 0.4.5 keeps negative (T minus)
 start times from the Open dialog, labels each strip's Y axis with its units, and adds
-View > Show sample dots.
+View > Show sample dots. 0.4.6 opens HBM catman binary (.bin) files. 0.4.7 adds a light
+theme, a plot-only view (F11, F2, Esc), a choice of overview channel, and fixes CSVs
+bigger than 32 MB failing to open.
 
-A fast viewer for large test data files. It opens TDMS and CSV files, keeps every
+A fast viewer for large test data files. It opens TDMS, CSV and HBM catman .bin files, keeps every
 channel in memory as 32-bit floats, and draws only the min and max of each pixel
 column, so a long, many-channel record pans and zooms as smoothly as a short one.
 Live streaming is on hold; `magd_view/live/base.py` is the hook for it.
@@ -18,15 +20,15 @@ Live streaming is on hold; `magd_view/live/base.py` is the hook for it.
 1. Install Python 3.12, 64-bit, from python.org (tick "Add python.exe to PATH").
 2. Double-click `setup_windows.bat` once. It makes a `.venv` folder here and installs
    numpy, PySide6, pyqtgraph, npTDMS, pytest and PyInstaller.
-3. Double-click `run_viewer.bat`, or drag a .tdms or .csv file onto it.
+3. Double-click `run_viewer.bat`, or drag a .tdms, .csv or .bin file onto it.
 
 `setup_windows.bat` only installs the libraries; it does not make an .exe.
 
 ## Make the .exe (Windows only)
 Double-click `build_exe.bat`. It runs `setup_windows.bat` first if there is no `.venv`,
-installs PyInstaller, and builds **`dist\MagD-View-v<version>.exe`** (for example `MagD-View-v0.4.5.exe`): one file with the Mag-D View
+installs PyInstaller, and builds **`dist\MagD-View-v<version>.exe`** (for example `MagD-View-v0.4.6.exe`): one file with the Mag-D View
 icon built in and no console window. It takes a few minutes. Copy that one file anywhere
-and double-click it, or drop a .tdms or .csv file on it; Python is not needed to run it.
+and double-click it, or drop a .tdms, .csv or .bin file on it; Python is not needed to run it.
 The first start of a one-file .exe takes a few seconds while it unpacks. The `build`
 folder and `MagD-View-v<version>.spec` it leaves behind can be deleted.
 
@@ -44,6 +46,14 @@ py -3.12 -m venv .venv
   Ctrl+wheel zooms one strip's Y axis. Shift+drag pans. Double-click or Home fits all.
   Backspace goes back to the previous zoom.
 - **Overview bar:** under the plots. Click to jump there, or drag the highlighted box.
+  The dropdown at its left picks the channel it shows; right-click a channel in the list >
+  Show in overview does the same. The choice stays while you tick or untick others.
+- **Dark or light:** View > Theme > Dark or Light, or Ctrl+Shift+T. The app remembers it.
+  Stock trace colours follow the look; a colour you picked yourself stays.
+- **Plot only:** F11 hides the channel list, cursor table and toolbar and fills the screen.
+  F2 shows the channel list over the plot (F2 again, or a click on the plot, hides it).
+  Esc or F11 brings back the view as it was. Ctrl+B hides or shows just the channel list.
+  Esc first hides the channels over the plot, then clears a measure box, then leaves plot only.
 - **Channels shown:** every channel is ticked when a file opens. View > Hide all channels
   unticks them all, then tick the ones you want; View > Show all channels brings them all back.
   The plot has no legend: each channel's name, colour, unit and strip are in the channel list.
@@ -101,6 +111,15 @@ Edit, View, Measure, Mark and Data menus at the top.
   skipped, names like `Pc chamber (bar)` or `Druck [bar]` split into name and unit. The
   first column is time when its name says so (time, zeit, t, timestamp) or it holds
   date-time text. Timing is treated as even: dt = (last time - first time) / (rows - 1).
+- **HBM catman binary (.bin, 0.4.6):** read directly, no HBK library needed. Every numeric
+  channel (64-bit and 32-bit floats) with its name and unit. The sample rate comes from each
+  channel's header, and catman's own time channels ("Time 1 - default sample rate",
+  "Zeit - Standardmessrate") give the start time; they are not listed as data channels.
+  Text and date channels are skipped. Only the ticked channels and the chosen time range are
+  read from disk. Tested on catman's format ID 5012 (the Rosette demo file and our own
+  `sample-data/CATMAN-SAMPLE.bin`); other versions open only if their layout checks out,
+  otherwise a message names the format ID. A .bin that isn't from catman (for example a
+  LabVIEW raw binary) gets a clear message; LabVIEW raw .bin is planned separately.
 
 ## How it stays fast
 - `model/pyramid.py`: at load, min and max of every 64 samples, then every 4,096, and so on
@@ -132,14 +151,14 @@ shown at 1920 px. Measured on a 4-core cloud machine without a GPU (Dec 14, 2026
 magd_view/
   app.py              start-up, theme, Windows taskbar icon
   model/              Channel, min/max pyramid, marks (markers, limits, crossings, stats)
-  io/                 tdms_reader, csv_reader, export, reader registry
+  io/                 tdms_reader, csv_reader, catman_reader, export, reader registry
   view/decimate.py    per-pixel min/max
   ui/                 main_window (incl. the plot menu), plot_area, plot_tools (dialogs),
                       channel_panel, readout, open_dialog, theme,
                       brand (Mag-D View icon and Mag-D logo, built in as SVG)
   live/base.py        LiveSource hook (live streaming on hold)
 tests/                pytest, uses sample-data/
-tools/                make_big.py, perf_check.py
+tools/                make_big.py, perf_check.py, make_catman_bin.py (writes a test .bin)
 assets/               magd-view.ico (icon, 16 to 256 px), magd-view.svg/.png, Mag-D logo (SVG, PNG)
 ```
 
@@ -149,6 +168,9 @@ assets/               magd-view.ico (icon, 16 to 256 px), magd-view.svg/.png, Ma
   untick channels or narrow the time range instead).
 - A TDMS copy of CSV files for faster repeat opens; saved workspaces.
 - Markers can't be dragged yet; remove one and add it again to move it.
+- catman .bin: not yet checked on a real QuantumX recording, on catman versions other than
+  format ID 5012, or on 32-bit float exports from catman itself (only our own test file).
+  Packed 16-bit integer exports are skipped.
 - The .exe has been built and started only on Linux here (one file, 89 MB); `build_exe.bat`
   is untested on Windows until it runs on MadG.
 
@@ -157,4 +179,4 @@ assets/               magd-view.ico (icon, 16 to 256 px), magd-view.svg/.png, Ma
 - [docs/DESIGN.md](docs/DESIGN.md): how it works, file formats, memory sizing, known limits
 - [docs/BUILD.md](docs/BUILD.md): testing, building the .exe and releasing
 - [docs/ROADMAP.md](docs/ROADMAP.md): ideas not built yet
-- [docs/screenshots](docs/screenshots): screenshots from 0.3.0 to the 0.4.5 mockup
+- [docs/screenshots](docs/screenshots): screenshots from 0.3.0 to 0.4.6 (catman sample file)

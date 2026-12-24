@@ -2,7 +2,7 @@
 import os
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal
-from PySide6.QtGui import QAction, QGuiApplication, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow, QMenu, QMessageBox,
                                QProgressDialog, QSizePolicy, QSplitter, QWidget, QWidgetAction)
 
@@ -18,7 +18,8 @@ from .plot_area import PlotArea
 from .readout import Readout
 from .sysinfo import gb, total_ram
 
-FILE_FILTER = "Test data (*.tdms *.csv *.txt);;TDMS (*.tdms);;CSV (*.csv *.txt);;All files (*)"
+FILE_FILTER = ("Test data (*.tdms *.csv *.txt *.bin);;TDMS (*.tdms);;CSV (*.csv *.txt);;"
+               "catman binary (*.bin);;All files (*)")
 
 
 def assign_layout(channels):
@@ -53,8 +54,8 @@ class LoadWorker(QObject):
             self.done.emit(chans)
         except Cancelled:
             self.cancelled.emit()
-        except Exception as e:  # shown to the user
-            self.failed.emit(str(e))
+        except Exception as e:  # shown to the user, with the error's kind when it has no text
+            self.failed.emit(str(e) or type(e).__name__)
 
 
 class MainWindow(QMainWindow):
@@ -88,6 +89,12 @@ class MainWindow(QMainWindow):
         self._status()
         self.panel.changed.connect(self._layout_changed)
         self.panel.colorChanged.connect(self._colors_changed)
+        self.panel.overviewRequested.connect(self.plot.set_overview)
+        self.plot.glw.scene().sigMouseClicked.connect(self._plot_clicked)
+        self.split = split
+        self._plot_only = None     # what to bring back when leaving plot only
+        self._peek = False
+        self._make_hint()
         self.plot.viewChanged.connect(self._view_changed)
         self.plot.cursorsChanged.connect(lambda a, b: self.readout.update_values(self.channels, a, b))
         self.plot.contextRequested.connect(self.plot_menu)
@@ -114,7 +121,7 @@ class MainWindow(QMainWindow):
         self.a_fity = A("Fit Y of this strip", self.fit_y, "Y")
         # measure and cursors
         self.a_measure = A("Measure here", self.measure_here, "M")
-        self.a_unmeasure = A("Clear measure", self.plot.clear_measure, "Esc")
+        self.a_unmeasure = A("Clear measure", self.escape, "Esc")
         self.a_c1 = A("Put C1 here", lambda: self.put_cursor(0), "1")
         self.a_c2 = A("Put C2 here", lambda: self.put_cursor(1), "2")
         self.a_cutab = A("Measure C1 to C2 (table)", self.cursor_table)
@@ -146,6 +153,18 @@ class MainWindow(QMainWindow):
         self.a_hide = A("Hide this strip", self.hide_strip)
         self.a_showall = A("Show all channels", lambda: self.panel.show_all())
         self.a_hideall = A("Hide all channels", lambda: self.panel.hide_all())
+        # theme and layout
+        self.theme_group = QActionGroup(self)
+        self.a_dark = A("Dark", lambda: self.set_theme("dark"), checkable=True)
+        self.a_light = A("Light", lambda: self.set_theme("light"), checkable=True)
+        for a in (self.a_dark, self.a_light):
+            self.theme_group.addAction(a)
+        (self.a_light if theme.NAME == "light" else self.a_dark).setChecked(True)
+        self.a_theme = A("Switch dark or light", self.toggle_theme, "Ctrl+Shift+T")
+        self.a_chlist = A("Channel list", self.set_channel_list, "Ctrl+B", checkable=True)
+        self.a_chlist.setChecked(True)
+        self.a_plotonly = A("Plot only (full screen)", self.set_plot_only, "F11", checkable=True)
+        self.a_peek = A("Show channels over the plot", self.peek_channels, "F2")
         self.a_live = QAction("Live streaming (on hold)", self)
         self.a_live.setEnabled(False)
         self.a_about = A(f"About {APP_NAME}", self.about)
@@ -161,7 +180,12 @@ class MainWindow(QMainWindow):
         menu("Edit", (self.a_copypic, self.a_copycur, None, self.a_remove, self.a_clear))
         vm = menu("View", (self.a_back, self.a_fit, self.a_range, None, self.a_fity, self.a_sety,
                            self.a_yauto, None, self.a_grid, self.a_dots, None, self.a_hide, self.a_showall,
-                           self.a_hideall))
+                           self.a_hideall, None, self.a_chlist, self.a_plotonly, self.a_peek, None))
+        tm = vm.addMenu("Theme")
+        tm.addAction(self.a_dark)
+        tm.addAction(self.a_light)
+        tm.addSeparator()
+        tm.addAction(self.a_theme)
         vm.aboutToShow.connect(self._sync_strip_actions)
         menu("Measure", (self.a_measure, self.a_unmeasure, None, self.a_cur, self.a_curview, self.a_c1,
                          self.a_c2, self.a_cutab, None, self.a_c1max, self.a_c1min))
@@ -171,6 +195,7 @@ class MainWindow(QMainWindow):
         mb.addMenu("Help").addAction(self.a_about)
         tb = self.addToolBar("Main")
         tb.setMovable(False)
+        self.toolbar = tb
         from .brand import logo_pixmap
         lg = QLabel()
         lg.setPixmap(logo_pixmap(96))
@@ -186,11 +211,129 @@ class MainWindow(QMainWindow):
         hint.setObjectName("muted")
         tb.addWidget(hint)
 
+    # ----- theme
+    def set_theme(self, name):
+        """Switch the whole app to the dark or light look and remember it."""
+        old = theme.NAME
+        theme.apply(QApplication.instance(), name)
+        theme.save_theme(theme.NAME)
+        (self.a_light if theme.NAME == "light" else self.a_dark).setChecked(True)
+        if theme.NAME != old:
+            for c in self.channels:   # stock colours follow the look; colours you picked stay
+                k = theme.trace_index(c.color)
+                if k is not None:
+                    c.color = theme.TRACE_COLORS[k]
+            self.panel.populate(self.channels)
+            self.plot.apply_theme()
+            self.readout.update_values(self.channels, *self.plot.cur)
+            self._style_hint()
+            theme.dark_title_bar(self)
+
+    def toggle_theme(self):
+        self.set_theme("light" if theme.NAME == "dark" else "dark")
+
+    # ----- channel list, plot only, peek
+    def _make_hint(self):
+        self.hint = QLabel("PLOT ONLY   F2 channels   Esc back", self.plot)
+        self.hint.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._style_hint()
+        self.hint.hide()
+
+    def _style_hint(self):
+        self.hint.setStyleSheet(f"background:{theme.PANEL2}; color:{theme.ACC}; border:1px solid {theme.LINE};"
+                                "padding:4px 10px; font-family:Consolas,'DejaVu Sans Mono',monospace;")
+        self.hint.adjustSize()
+
+    def _place_overlays(self):
+        self.hint.move(max(0, self.plot.width() - self.hint.width() - 16), 6)
+        if self._peek:
+            self.panel.setGeometry(0, 0, min(self.panel.sizeHint().width() + 60, 360),
+                                   max(200, self.plot.height() - self.plot.ov.height()))
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._place_overlays()
+
+    def set_channel_list(self, on):
+        if self._peek:
+            self._unpeek()
+        self.panel.setVisible(on)
+        self.a_chlist.setChecked(on)
+
+    def set_plot_only(self, on):
+        """F11: only the plots, full screen. Esc or F11 again brings back the view as it was."""
+        if on and self._plot_only is None:
+            self._plot_only = dict(panel=self.panel.isVisible(), readout=self.readout.isVisible(),
+                                   toolbar=self.toolbar.isVisible(), status=self.statusBar().isVisible(),
+                                   full=self.isFullScreen(), max=self.isMaximized())
+            self.panel.setVisible(False)
+            self.readout.setVisible(False)
+            self.toolbar.setVisible(False)
+            if not self.isFullScreen():
+                self.showFullScreen()
+            self.hint.show()
+            self.hint.raise_()
+        elif not on and self._plot_only is not None:
+            if self._peek:
+                self._unpeek()
+            st, self._plot_only = self._plot_only, None
+            self.panel.setVisible(st["panel"])
+            self.readout.setVisible(st["readout"])
+            self.toolbar.setVisible(st["toolbar"])
+            if not st["full"]:
+                self.showMaximized() if st["max"] else self.showNormal()
+            self.hint.hide()
+        self.a_plotonly.setChecked(self._plot_only is not None)
+        self.a_chlist.setChecked(self.panel.isVisible() or self._peek)
+        self._place_overlays()
+
+    def peek_channels(self):
+        """F2: in plot only, the channel list over the plot for a quick change (F2 again to hide).
+        Otherwise it shows or hides the channel list."""
+        if self._plot_only is None:
+            self.set_channel_list(not self.panel.isVisible())
+            return
+        if self._peek:
+            self._unpeek()
+            return
+        self._peek = True
+        self.panel.setParent(self.plot)
+        self.panel.setAttribute(Qt.WA_StyledBackground, True)
+        self.panel.setStyleSheet(f"ChannelPanel {{ background:{theme.PANEL}; border-right:1px solid {theme.ACC}; }}")
+        self._place_overlays()
+        self.panel.show()
+        self.panel.raise_()
+        self.hint.raise_()
+
+    def _unpeek(self):
+        if not self._peek:
+            return
+        self._peek = False
+        self.panel.setStyleSheet("")
+        self.panel.setVisible(False)
+        self.split.insertWidget(0, self.panel)
+        self.split.setSizes([290, max(400, self.split.width() - 290)])
+        if self._plot_only is None:
+            self.panel.setVisible(True)
+
+    def _plot_clicked(self, ev):
+        if self._peek:
+            self._unpeek()
+
+    def escape(self):
+        """Esc: hide the channels shown over the plot, else clear the measure box, else leave plot only."""
+        if self._peek:
+            self._unpeek()
+        elif self.plot.measure is not None:
+            self.plot.clear_measure()
+        elif self._plot_only is not None:
+            self.set_plot_only(False)
+
     def _status(self):
         self.s = [QLabel() for _ in range(5)]
         for lab in self.s:
             self.statusBar().addWidget(lab)
-        self.s[0].setText("Open a .tdms or .csv file, or drop one on the window.")
+        self.s[0].setText("Open a .tdms, .csv or catman .bin file, or drop one on the window.")
 
     def _view_changed(self, d):
         if not d:
@@ -248,9 +391,12 @@ class MainWindow(QMainWindow):
         th.start()
 
     def _load_progress(self, v, msg):
-        if self._prog:
-            self._prog.setValue(v)
-            self._prog.setLabelText(msg)
+        # setValue on a modal dialog runs pending events, and the load can finish (and close
+        # the dialog) inside it, so hold our own reference and set the label first.
+        prog = self._prog
+        if prog is not None:
+            prog.setLabelText(msg)
+            prog.setValue(v)
 
     def _load_cancel(self):
         if self._thread:
@@ -452,7 +598,7 @@ class MainWindow(QMainWindow):
     def hide_strip(self):
         w = self._where()
         if w:
-            self.panel.hide(self.plot.strips[w[0]].chans)
+            self.panel.hide_channels(self.plot.strips[w[0]].chans)
 
     # measure and cursors
     def measure_here(self):

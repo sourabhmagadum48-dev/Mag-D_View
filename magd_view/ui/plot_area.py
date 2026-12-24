@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import pyqtgraph as pg
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer, Signal
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QLabel, QVBoxLayout, QWidget
 
 from ..model import marks
 from ..model.channel import samples_axis, x_text
@@ -103,23 +103,40 @@ def strip_units(chans):
 
 
 class Overview(pg.PlotWidget):
+    """The whole record in a thin bar under the strips. A dropdown on its left picks the channel."""
     sigJump = Signal(float)
+    PICK_W = 196   # width kept free on the left for the dropdown
 
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(54)
+        self.setFixedHeight(56)
         self.hideAxis("left")
         self.hideAxis("bottom")
         self.setMouseEnabled(False, False)
         self.setMenuEnabled(False)
         self.hideButtons()
-        self.getPlotItem().setContentsMargins(60, 2, 4, 2)
-        self.curve = self.plot(pen=pg.mkPen(theme.ACC + "cc"))
-        self.region = pg.LinearRegionItem(brush=pg.mkBrush(theme.ACC + "22"),
-                                          pen=pg.mkPen(theme.ACC_SOFT), hoverBrush=pg.mkBrush(theme.ACC + "40"))
+        self.getPlotItem().setContentsMargins(self.PICK_W + 10, 2, 4, 2)
+        self.cap = QLabel("OVERVIEW", self)
+        self.cap.move(10, 3)
+        self.pick = QComboBox(self)
+        self.pick.setToolTip("Channel shown in the overview")
+        self.pick.setGeometry(8, 22, self.PICK_W - 8, 26)
+        self.curve = self.plot()
+        self.region = pg.LinearRegionItem()
         self.addItem(self.region)
+        self.apply_theme()
         self.scene().sigMouseClicked.connect(self._click)
         self.ch = None
+
+    def apply_theme(self):
+        self.setBackground(theme.BG)
+        self.curve.setPen(pg.mkPen(theme.ACC + "cc"))
+        self.region.setBrush(pg.mkBrush(theme.ACC + "22"))
+        self.region.setHoverBrush(pg.mkBrush(theme.ACC + "40"))
+        for ln in self.region.lines:
+            ln.setPen(pg.mkPen(theme.ACC_SOFT))
+        self.cap.setStyleSheet(f"background:transparent; color:{theme.MUTE}; font-size:8pt; "
+                               "letter-spacing:2px; font-family:Consolas,'DejaVu Sans Mono',monospace;")
 
     def set_channel(self, ch, ta, tb):
         self.ch = ch
@@ -177,6 +194,8 @@ class PlotArea(QWidget):
         self.glw.scene().sigMouseMoved.connect(self._mouse_moved)
         self.ov.region.sigRegionChanged.connect(self._region_moved)
         self.ov.sigJump.connect(self._jump)
+        self.ov_key = None        # channel shown in the overview (None: first shown)
+        self.ov.pick.activated.connect(self._ov_picked)
 
     # ----- data and layout
     def set_channels(self, channels):
@@ -184,6 +203,7 @@ class PlotArea(QWidget):
         self.hist.clear()
         self.markers, self.limits, self.measure = [], [], None
         self.samples = samples_axis(channels)
+        self.ov_key = None
         if channels:
             self.t_min = min(c.t0 for c in channels)
             self.t_max = max(c.t_end for c in channels)
@@ -223,7 +243,8 @@ class PlotArea(QWidget):
                     plot.setLabel("bottom", "Time", units="s")
             # No legend on the plot: names, units and colours are in the channel list.
             strip = Strip(plot, vb, [c for c in vis if c.strip == sid])
-            plot.setLabel("left", strip_units(strip.chans))   # the strip's unit, no SI prefix scaling
+            plot.setLabel("left", strip_units(strip.chans))   # the strip's unit
+            plot.getAxis("left").enableAutoSIPrefix(False)    # numbers as in the file, no "(x0.001)"
             for c in strip.chans:
                 strip.curves[c.key] = plot.plot([], [], pen=pg.mkPen(c.color, width=1.4), symbol=None)
             for k, col in enumerate((theme.FLAME, theme.ACC_SOFT)):
@@ -255,9 +276,46 @@ class PlotArea(QWidget):
         self._draw_marks()
         if self.strips:
             self.strips[0].vb.setXRange(*xr, padding=0)
-        self.ov.set_channel(vis[0] if vis else None, self.t_min, self.t_max)
+        self._update_overview()
         self._sync_region()
         self._timer.start()
+
+    # ----- overview channel
+    def overview_channel(self):
+        vis = [c for c in self.channels if c.visible]
+        for c in vis:
+            if c.key == self.ov_key:
+                return c
+        return vis[0] if vis else None
+
+    def _update_overview(self):
+        vis = [c for c in self.channels if c.visible]
+        ch = self.overview_channel()
+        pick = self.ov.pick
+        pick.blockSignals(True)
+        pick.clear()
+        for c in vis:
+            pick.addItem(f"{c.name} ({c.unit})" if c.unit else c.name, c.key)
+        pick.setCurrentIndex(vis.index(ch) if ch is not None else -1)
+        pick.setEnabled(bool(vis))
+        pick.blockSignals(False)
+        self.ov.set_channel(ch, self.t_min, self.t_max)
+        self._sync_region()
+
+    def _ov_picked(self, i):
+        self.set_overview(self.ov.pick.itemData(i))
+
+    def set_overview(self, key):
+        """Show channel `key` in the overview. It stays there while others are ticked or unticked."""
+        self.ov_key = key
+        self._update_overview()
+
+    # ----- look
+    def apply_theme(self):
+        """Redraw in the current look (theme.set_palette has been called)."""
+        self.glw.setBackground(theme.BG)
+        self.ov.apply_theme()
+        self.rebuild()
 
     # ----- view
     def _x_changed(self, *_):

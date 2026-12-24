@@ -1,7 +1,7 @@
 # Mag-D View design notes
 
 ## Goal
-Open long, many-channel test records (TDMS or CSV) and pan and zoom them as smoothly as a
+Open long, many-channel test records (TDMS, CSV or HBM catman .bin) and pan and zoom them as smoothly as a
 short one. The drawing idea (min and max per pixel column) is a common one for big-data
 viewers; no code from any other viewer is used.
 
@@ -25,6 +25,19 @@ viewers; no code from any other viewer is used.
   `wf_increment`, `wf_start_offset` and `unit_string`. Mixed rates are fine.
 - **CSV / TXT** (`io/csv_reader.py`): read in 32 MB chunks. Timing is treated as even:
   dt = (last time - first time) / (rows - 1).
+- **catman binary .bin** (`io/catman_reader.py`, own code, no HBK library): little-endian.
+  File header: int16 format ID, int32 data offset, comment and 32 reserved strings (int16
+  length + text), int16 channel count, int32 max length, one int32 pointer per channel
+  (header position + 2), int32 reduction factor. Channel header: int16 location, int32
+  samples, name, unit, comment, int16 format (0 = numeric), int16 width (8 or 4), double date,
+  int32 extended-header size and that block (double T0, double sample interval in ms, ...,
+  byte 137 export format). Data follows at the data offset, channel after channel in header
+  order. Time channels (unit s, evenly spaced, matching the header's interval) are hidden and
+  give t0 to channels with the same length and rate. Reads use seek + `numpy.fromfile`
+  for just the chosen channels and range. The layout is checked (pointers inside the header
+  area, data inside the file) before anything is listed. `tools/make_catman_bin.py` writes
+  the same layout for tests; a copy of the Rosette demo rebuilt with it matches the real
+  file's size, data offset, data and trailer byte for byte.
 
 ## Memory sizing (float32)
 | Rate | Per channel per hour |
@@ -41,6 +54,8 @@ are many; untick channels or set a time range in the Open dialog for larger file
   (for example about 29 GB for 200 channels at 10 kHz for an hour). Use TDMS for such tests.
 - **Blank CSV cells:** `_parse_block` splits on whitespace, so blank cells shift the
   columns. Not fixed yet.
+- **catman .bin:** tested only on format ID 5012 and on simulated data; packed 16-bit
+  integer exports are skipped; data is assumed to be stored in header order.
 - No read-from-disk mode yet for files bigger than half the PC's RAM.
 
 ## Code layout
@@ -48,7 +63,7 @@ are many; untick channels or set a time range in the Open dialog for larger file
 magd_view/
   app.py              start-up, theme, Windows taskbar icon
   model/              Channel, min/max pyramid, marks (markers, limits, crossings, stats)
-  io/                 tdms_reader, csv_reader, export, reader registry
+  io/                 tdms_reader, csv_reader, catman_reader, export, reader registry
   view/decimate.py    per-pixel min/max
   ui/                 main_window, plot_area, plot_tools, channel_panel, readout,
                       open_dialog, theme, brand

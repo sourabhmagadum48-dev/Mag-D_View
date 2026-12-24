@@ -220,11 +220,19 @@ def load(path, infos, t_from=None, t_to=None, progress=None, cancelled=None,
     with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
         for _ in range(lay.skip):
             fh.readline()
+        # Progress counts the characters read. fh.tell() can't be used here: readlines()
+        # with a size hint reads by iteration, and a text file then refuses tell() with
+        # "telling position disabled by next() call" until it reaches the end. That broke
+        # every CSV bigger than one chunk (0.4.6 and earlier).
+        done = 0
         while True:
             lines = fh.readlines(CHUNK_BYTES)
             if not lines:
                 break
+            done += sum(len(ln) for ln in lines)
             lines = [ln.rstrip("\r\n") for ln in lines if ln.strip()]
+            if not lines:
+                continue
             times, arr = _parse_block(lines, lay, lay.ncol)
             off = 1 if lay.time_text else 0
             for c in cols:
@@ -238,7 +246,7 @@ def load(path, infos, t_from=None, t_to=None, progress=None, cancelled=None,
                     tcol.append(arr[:, 0])
             nrows += arr.shape[0]
             if progress:
-                progress(min(0.95, fh.tell() / max(lay.size, 1)), "Reading CSV")
+                progress(min(0.95, done / max(lay.size, 1)), "Reading CSV")
             if cancelled and cancelled():
                 raise Cancelled()
     if nrows == 0:

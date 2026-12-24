@@ -21,7 +21,7 @@ def main(argv=None):
     from .ui import theme
     from .ui.main_window import MainWindow
 
-    theme.apply(app)
+    theme.apply(app, theme.saved_theme())   # dark unless you switched to light last time
     w = MainWindow()
     w.show()
     if len(argv) > 1 and os.path.isfile(argv[1]):

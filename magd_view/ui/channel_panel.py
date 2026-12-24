@@ -17,6 +17,7 @@ def swatch(color, w=14, h=6):
 class ChannelPanel(QWidget):
     changed = Signal()  # visibility or strip changed
     colorChanged = Signal(list)  # keys of channels whose colour changed
+    overviewRequested = Signal(str)  # key of a channel to show in the overview
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -151,6 +152,8 @@ class ChannelPanel(QWidget):
         m = QMenu(self)
         m.addAction("Change colour…" if len(chans) == 1 else f"Change colour of {len(chans)} channels…",
                     lambda: self.change_color(chans))
+        if len(chans) == 1:
+            m.addAction("Show in overview", lambda: self.show_in_overview(chans[0]))
         m.addSeparator()
         for s in range(min(MAX_STRIPS, max(used) + 2)):
             label = f"Move to strip {s + 1}" if s in used else "Move to a new strip"
@@ -180,13 +183,20 @@ class ChannelPanel(QWidget):
         self.populate(self.channels)
         self.changed.emit()
 
-    def hide(self, chans):
+    def hide_channels(self, chans):  # not hide(): that name is QWidget's own
         keys = {c.key for c in chans}
         for c in self.channels:
             if c.key in keys:
                 c.visible = False
         self.populate(self.channels)
         self.changed.emit()
+
+    def show_in_overview(self, c):
+        if not c.visible:   # an unticked channel is ticked so it can be shown
+            c.visible = True
+            self.populate(self.channels)
+            self.changed.emit()
+        self.overviewRequested.emit(c.key)
 
     def hide_all(self):
         for c in self.channels:
