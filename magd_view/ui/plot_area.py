@@ -212,6 +212,24 @@ class PlotArea(QWidget):
             self.cur = [self.t_min + span / 3, self.t_min + 2 * span / 3]
         self.rebuild((self.t_min, self.t_max))
 
+    def update_channels(self, channels):
+        """New channel list (calculated channels added or removed): keeps the view, cursors and marks."""
+        xr = self.view_range() if self.strips else None
+        self.channels = channels
+        keys = {c.key for c in channels}
+        self.limits = [lim for lim in self.limits if lim.anchor in keys]
+        if self.ov_key not in keys:
+            self.ov_key = None
+        if channels:
+            self.t_min = min(c.t0 for c in channels)
+            self.t_max = max(c.t_end for c in channels)
+            self.min_dt = min(c.dt for c in channels)
+        if xr is not None:
+            xr = (max(xr[0], self.t_min), min(xr[1], self.t_max))
+            if xr[1] <= xr[0]:
+                xr = (self.t_min, self.t_max)
+        self.rebuild(xr or (self.t_min, self.t_max))
+
     def view_range(self):
         if self.strips:
             return tuple(self.strips[0].vb.viewRange()[0])

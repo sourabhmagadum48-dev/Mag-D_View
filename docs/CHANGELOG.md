@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0 (Dec 24, 2026)
+Calculated channels, from the design approved on Dec 24.
+- Calc menu and two toolbar buttons (ƒ+ Calc, Script).
+- Formula channels: Calc > New calculated channel (Ctrl+N). `[Name]` or bare names, arithmetic,
+  comparisons, abs sqrt exp log log10 sin cos tan atan2 min max clip where deriv integ smooth tare
+  shift, constants pi e g0. Checked against an allow-list (Python's ast), never run as code.
+  Check line as you type, preview, time base (fastest, slowest, a channel or a fixed rate) with
+  interpolation over the overlap, choice of strip.
+- Calculated group in the channel list (ƒ for formulas, py for scripts) with Edit formula,
+  Duplicate, Recalculate and Delete; renaming updates the formulas that use it.
+- Formulas saved with the file (in `<file>.magd.json`, markers and limits kept) and restored on
+  open; calculation sets (`.magdcalc.json`) to export and import.
+- Script panel (F8): Python editor, Run (F5) on a background thread, Stop, Output, scripts folder,
+  three examples. Script API: ch, C1, C2, VIEW, np, align, add_channel, figure, print.
+  Test data is read-only to scripts; a failed script adds nothing and its line is marked.
+- Script plot windows with Copy picture, Export PNG and Export CSV.
+- Trust prompt before a script opened from elsewhere runs (Run once, Trust this file, Cancel).
+- Channel list name column a little wider.
+
 ## 0.4.7 (Dec 24, 2026)
 From a colleague's feedback on 0.4.6.
 - Fix: CSV files bigger than 32 MB failed to open with "telling position disabled by

@@ -1,5 +1,5 @@
 @echo off
-rem Builds dist\MagD-View-v<version>.exe, e.g. MagD-View-v0.4.7.exe: one file, no console window, Mag-D View icon built in.
+rem Builds dist\MagD-View-v<version>.exe, e.g. MagD-View-v0.5.0.exe: one file, no console window, Mag-D View icon built in.
 rem Run setup_windows.bat first, or let this script run it for you.
 setlocal
 cd /d "%~dp0"
@@ -16,6 +16,7 @@ echo Building %EXE%.exe, this takes a few minutes...
 .venv\Scripts\python -m PyInstaller --noconfirm --clean --onefile --windowed ^
   --name "%EXE%" --icon "%~dp0assets\magd-view.ico" --paths "%~dp0." ^
   --distpath dist --workpath build ^
+  --add-data "%~dp0magd_view\calc\examples;magd_view\calc\examples" ^
   magd_view\__main__.py || goto :fail
 echo.
 echo Done: %CD%\dist\%EXE%.exe

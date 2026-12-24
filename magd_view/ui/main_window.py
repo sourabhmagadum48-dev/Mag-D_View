@@ -1,5 +1,6 @@
 """The main window: channel list, strips, readout, status bar."""
 import os
+import re
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QKeySequence
@@ -11,8 +12,14 @@ from ..io.base import Cancelled, reader_for
 from ..io.export import export_csv
 from ..model import marks
 from ..model.channel import x_text
+from ..calc import formula as calc_formula
+from ..calc import script as calc_script
+from ..calc import store as calc_store
 from . import plot_tools, theme
 from .channel_panel import MAX_STRIPS, ChannelPanel
+from .figure_window import FigureWindow
+from .formula_dialog import FormulaDialog
+from .script_panel import ScriptPanel
 from .open_dialog import OpenDialog
 from .plot_area import PlotArea
 from .readout import Readout
@@ -90,6 +97,15 @@ class MainWindow(QMainWindow):
         self.panel.changed.connect(self._layout_changed)
         self.panel.colorChanged.connect(self._colors_changed)
         self.panel.overviewRequested.connect(self.plot.set_overview)
+        self.panel.editRequested.connect(self.edit_formula)
+        self.panel.duplicateRequested.connect(lambda c: self.new_formula(copy_of=c))
+        self.panel.recalcRequested.connect(self.recalc_formula)
+        self.panel.deleteRequested.connect(self.delete_calc)
+        self.figures = []          # open script plot windows
+        self.script = ScriptPanel(self)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.script)
+        self.script.hide()
+        self.script.visibilityChanged.connect(lambda on: self.a_script.setChecked(self.script.isVisible()))
         self.plot.glw.scene().sigMouseClicked.connect(self._plot_clicked)
         self.split = split
         self._plot_only = None     # what to bring back when leaving plot only
@@ -165,6 +181,16 @@ class MainWindow(QMainWindow):
         self.a_chlist.setChecked(True)
         self.a_plotonly = A("Plot only (full screen)", self.set_plot_only, "F11", checkable=True)
         self.a_peek = A("Show channels over the plot", self.peek_channels, "F2")
+        # calculated channels and scripts
+        self.a_fnew = A("New calculated channel…", lambda: self.new_formula(), "Ctrl+N")
+        self.a_fnew.setIconText("ƒ+ Calc")
+        self.a_fedit = A("Edit calculated channel…", self.edit_formula_pick)
+        self.a_script = A("Script panel", self.toggle_script_panel, "F8", checkable=True)
+        self.a_script.setIconText("Script")
+        self.a_runscript = A("Run script", self.run_script, "F5")
+        self.a_csave = A("Save calculations with the file", self.save_calcs)
+        self.a_cexport = A("Export calculation set…", self.export_calc_set)
+        self.a_cimport = A("Import calculation set…", self.import_calc_set)
         self.a_live = QAction("Live streaming (on hold)", self)
         self.a_live.setEnabled(False)
         self.a_about = A(f"About {APP_NAME}", self.about)
@@ -191,6 +217,8 @@ class MainWindow(QMainWindow):
                          self.a_c2, self.a_cutab, None, self.a_c1max, self.a_c1min))
         menu("Mark", (self.a_marker, self.a_limit, None, self.a_savem, self.a_loadm))
         menu("Data", (self.a_samples, self.a_stats))
+        menu("Calc", (self.a_fnew, self.a_fedit, None, self.a_script, self.a_runscript, None,
+                      self.a_csave, self.a_cexport, self.a_cimport))
         mb.addMenu("Live").addAction(self.a_live)
         mb.addMenu("Help").addAction(self.a_about)
         tb = self.addToolBar("Main")
@@ -201,7 +229,7 @@ class MainWindow(QMainWindow):
         lg.setPixmap(logo_pixmap(96))
         lg.setStyleSheet("padding:0 10px 0 4px; background:transparent;")
         tb.addWidget(lg)
-        for a in (self.a_open, self.a_fit, self.a_back, self.a_cur, self.a_csv):
+        for a in (self.a_open, self.a_fit, self.a_back, self.a_cur, self.a_csv, self.a_fnew, self.a_script):
             tb.addAction(a)
         sp = QWidget()
         sp.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
@@ -447,6 +475,280 @@ class MainWindow(QMainWindow):
         if os.path.exists(marks.sidecar_path(path)):
             self.statusBar().showMessage("This file has saved markers and limits: "
                                          "Mark > Load markers and limits", 10000)
+            self._restore_calcs(path)
+
+    # ----- calculated channels
+    def _restore_calcs(self, path):
+        """Formulas saved with this file come back by themselves (they can't run code)."""
+        try:
+            items = calc_store.load_with_file(path)
+        except (OSError, ValueError) as e:
+            self.statusBar().showMessage(f"Couldn't read the saved calculations: {e}", 10000)
+            return
+        if not items:
+            return
+        made, skipped = calc_store.rebuild(items, self.channels)
+        self.add_calc(made, keep_color=True)
+        msg = f"Brought back {len(made)} calculated channel{'s' if len(made) != 1 else ''} saved with this file"
+        if skipped:
+            msg += "; skipped " + ", ".join(f"{n} ({why})" for n, why in skipped)
+        self.statusBar().showMessage(msg, 15000)
+
+    def _free_color(self):
+        used = {c.color.lower() for c in self.channels}
+        for col in theme.TRACE_COLORS:
+            if col.lower() not in used:
+                return col
+        return theme.TRACE_COLORS[len(self.channels) % len(theme.TRACE_COLORS)]
+
+    def _place(self, ch, strip=-1, keep_color=False):
+        """Colour and strip for a new calculated channel. strip: an existing strip id,
+        None for a new strip, -1 for the strip of a shown channel with the same unit (else new)."""
+        if not keep_color or not ch.color:
+            ch.color = self._free_color()
+        ids = sorted({c.strip for c in self.channels if c.visible}) or [0]
+        if strip == -1:
+            u = ch.unit.strip().lower()
+            same = [c.strip for c in self.channels if c.visible and c.unit.strip().lower() == u]
+            strip = same[0] if same else None
+        if strip is None:
+            strip = min(max(c.strip for c in self.channels) + 1 if self.channels else 0, MAX_STRIPS - 1)
+            if strip in ids and len(ids) >= MAX_STRIPS:
+                strip = ids[-1]
+        ch.strip = strip
+        ch.visible = True
+
+    def add_calc(self, new, replace=None, strip=-1, keep_color=False):
+        """Add calculated channels, or put them in place of `replace` (key -> old channel),
+        where they keep the old one's colour, strip and tick."""
+        replace = replace or {}
+        for ch in new:
+            old = replace.get(ch.key)
+            if old is not None and old in self.channels:
+                ch.color, ch.strip, ch.visible = old.color, old.strip, old.visible
+                self.channels[self.channels.index(old)] = ch
+            else:
+                self._place(ch, strip, keep_color)
+                self.channels.append(ch)
+        self._refresh_channels()
+
+    def _refresh_channels(self):
+        self.panel._compact() if self.channels else None
+        self.panel.populate(self.channels)
+        self.plot.update_channels(self.channels)
+        self.readout.update_values(self.channels, *self.plot.cur)
+        mem = sum(c.nbytes for c in self.channels)
+        n_calc = sum(c.calculated for c in self.channels)
+        self.s[4].setText(f"{len(self.channels)} channels ({n_calc} calculated), {gb(mem)} in memory"
+                          if n_calc else f"{len(self.channels)} channels, {gb(mem)} in memory")
+
+    def _need_data(self):
+        if not self.channels:
+            QMessageBox.information(self, APP_NAME, "Open a file first: calculated channels use its channels.")
+            return False
+        return True
+
+    def new_formula(self, copy_of=None):
+        if not self._need_data():
+            return None
+        d = FormulaDialog(self.channels, strips=[s.chans for s in self.plot.strips], parent=self,
+                          copy_of=copy_of)
+        self._fdialog = d
+        if d.exec() != FormulaDialog.Accepted or d.result is None:
+            return None
+        strip = d.strip
+        if isinstance(strip, int) and strip >= 0:
+            strip = self.plot.strips[strip].chans[0].strip
+        self.add_calc([d.result], strip=strip)
+        self.statusBar().showMessage(f"Added {d.result.name}: {d.result.formula}", 8000)
+        return d.result
+
+    def _formulas(self):
+        return [c for c in self.channels if c.kind == "formula"]
+
+    def edit_formula_pick(self):
+        sel = [c for c in self.panel.selected_channels() if c.kind == "formula"]
+        if len(sel) == 1:
+            return self.edit_formula(sel[0])
+        fs = self._formulas()
+        if not fs:
+            QMessageBox.information(self, APP_NAME, "There are no formula channels yet: Calc > New calculated channel.")
+            return None
+        if len(fs) == 1:
+            return self.edit_formula(fs[0])
+        from PySide6.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getItem(self, "Edit calculated channel", "Channel", [c.name for c in fs], 0, False)
+        if ok:
+            return self.edit_formula(next(c for c in fs if c.name == name))
+        return None
+
+    def edit_formula(self, ch):
+        d = FormulaDialog(self.channels, edit=ch, strips=[s.chans for s in self.plot.strips], parent=self)
+        self._fdialog = d
+        if d.exec() != FormulaDialog.Accepted or d.result is None:
+            return None
+        return self.replace_formula(ch, d.result, d.strip)
+
+    def replace_formula(self, old, new, strip=-1):
+        """Put `new` in place of formula channel `old`, then work out the channels that use it.
+        strip: -1 keeps old's strip, None a new strip, 0.. a strip shown in the plot."""
+        users = [c for c in self._formulas() if c is not old and calc_formula.depends_on(c, old.key, self.channels)]
+        new.color, new.strip, new.visible = old.color, old.strip, old.visible
+        if isinstance(strip, int) and strip >= 0:
+            new.strip = self.plot.strips[strip].chans[0].strip
+        elif strip is None:
+            self._place(new, None, keep_color=True)
+        self.channels[self.channels.index(old)] = new
+        if old.name != new.name:        # the formulas that use it follow the new name
+            pat = re.compile(r"\[\s*" + re.escape(old.name) + r"\s*\]")
+            for u in users:
+                u.formula = pat.sub(f"[{new.name}]", u.formula)
+                if re.search(r"(?<![\w\[])" + re.escape(old.name) + r"(?![\w\]])", u.formula):
+                    u.formula = re.sub(r"(?<![\w\[])" + re.escape(old.name) + r"(?![\w\]])",
+                                       f"[{new.name}]", u.formula)
+                u.calc["inputs"] = [new.key if k == old.key else k for k in u.calc.get("inputs", [])]
+        self._refresh_channels()
+        failed = self._recompute(users)
+        if failed:
+            QMessageBox.warning(self, APP_NAME, "These calculated channels use the one you changed and "
+                                "couldn't be worked out again, so they keep their old values:\n\n"
+                                + "\n".join(f"{n}: {why}" for n, why in failed))
+        return new
+
+    def _recompute(self, chans):
+        """Work out formula channels again, in list order (earlier ones feed later ones)."""
+        failed = []
+        order = [c for c in self.channels if c in chans]
+        for c in order:
+            try:
+                new = calc_formula.recompute(c, self.channels)
+            except calc_formula.FormulaError as e:
+                failed.append((c.name, str(e)))
+                continue
+            self.channels[self.channels.index(c)] = new
+        if order:
+            self._refresh_channels()
+        return failed
+
+    def recalc_formula(self, ch):
+        users = [c for c in self._formulas() if calc_formula.depends_on(c, ch.key, self.channels)]
+        failed = self._recompute([ch] + users)
+        if failed:
+            QMessageBox.warning(self, APP_NAME, "\n".join(f"{n}: {why}" for n, why in failed))
+        else:
+            self.statusBar().showMessage(f"Worked out {ch.name} again", 5000)
+
+    def delete_calc(self, chans, ask=True):
+        keys = {c.key for c in chans}
+        users = [c for c in self.channels if c.calculated and c.key not in keys
+                 and any(calc_formula.depends_on(c, k, self.channels) for k in keys)]
+        if users and ask:
+            r = QMessageBox.question(self, APP_NAME, "These calculated channels use the ones you're deleting "
+                                     "and will be deleted too:\n\n" + "\n".join(c.name for c in users),
+                                     QMessageBox.Ok | QMessageBox.Cancel)
+            if r != QMessageBox.Ok:
+                return False
+        gone = keys | {c.key for c in users}
+        self.channels = [c for c in self.channels if c.key not in gone]
+        self._refresh_channels()
+        return True
+
+    def save_calcs(self):
+        if not self.path:
+            return
+        if not self._formulas():
+            self.statusBar().showMessage("No formula channels to save. (Script channels come back by "
+                                         "running the script again.)", 8000)
+            return
+        try:
+            p = calc_store.save_with_file(self.path, self.channels)
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"Couldn't save the calculations.\n\n{e}")
+            return
+        self.statusBar().showMessage(f"Saved {len(self._formulas())} formulas to {os.path.basename(p)}; "
+                                     "they come back when you open this file", 8000)
+
+    def export_calc_set(self):
+        if not self._formulas():
+            QMessageBox.information(self, APP_NAME, "There are no formula channels to export.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export calculation set", "calculations"
+                                              + calc_store.SET_EXT, "Calculation set (*.magdcalc.json)")
+        if path:
+            try:
+                p = calc_store.export_set(path, self.channels)
+            except OSError as e:
+                QMessageBox.warning(self, APP_NAME, f"Couldn't save the set.\n\n{e}")
+                return
+            self.statusBar().showMessage(f"Exported {len(self._formulas())} formulas to {os.path.basename(p)}", 8000)
+
+    def import_calc_set(self, path=None):
+        if not self._need_data():
+            return None
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Import calculation set", "",
+                                                  "Calculation set (*.magdcalc.json);;All files (*)")
+            if not path:
+                return None
+        try:
+            items = calc_store.import_set(path)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, APP_NAME, f"Couldn't read the set.\n\n{e}")
+            return None
+        made, skipped = calc_store.rebuild(items, self.channels)
+        self.add_calc(made, keep_color=True)
+        text = f"Added {len(made)} of {len(items)} formulas."
+        if skipped:
+            text += "\n\nSkipped:\n" + "\n".join(f"{n}: {why}" for n, why in skipped)
+            QMessageBox.information(self, APP_NAME, text)
+        else:
+            self.statusBar().showMessage(text, 8000)
+        return made, skipped
+
+    # ----- scripts
+    def toggle_script_panel(self, on=None):
+        on = (not self.script.isVisible()) if on is None or not isinstance(on, bool) else on
+        self.script.setVisible(on)
+        if on:
+            self.script.editor.setFocus()
+
+    def run_script(self):
+        if not self.script.isVisible():
+            self.script.show()
+        self.script.run_script()
+
+    def script_inputs(self):
+        return list(self.channels), tuple(self.plot.cur), tuple(self.plot.view_range())
+
+    def apply_script_result(self, res, script_name):
+        notes, new, replace = [], [], {}
+        for nc in res.channels:
+            ch = calc_script.to_channel(nc, script_name)
+            old = next((c for c in self.channels if c.kind == "script" and c.name == ch.name), None)
+            if old is not None:
+                replace[ch.key] = old
+            new.append(ch)
+            notes.append(f"Added channel: {ch.name}" + (f" ({ch.unit})" if ch.unit else "")
+                         + f", {ch.n:,} samples" + (" (replaced the earlier one)" if old else ""))
+        for ch, nc in zip(new, res.channels):
+            if ch.key in replace:
+                continue
+            strip = -1
+            if isinstance(nc.strip, int) and nc.strip >= 1:
+                strip = nc.strip - 1
+            self._place(ch, strip)
+            self.channels.append(ch)
+        if replace:
+            self.add_calc([c for c in new if c.key in replace], replace=replace)
+        elif new:
+            self._refresh_channels()
+        for f in res.figures:
+            w = FigureWindow(f, script_name, self)
+            w.show()
+            self.figures.append(w)
+            notes.append(f"Opened plot: {f.title}")
+        self.figures = [w for w in self.figures if w.isVisible()]
+        return notes
 
     def _colors_changed(self, keys):
         self.plot.set_colors(keys)

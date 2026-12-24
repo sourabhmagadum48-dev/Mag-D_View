@@ -20,6 +20,9 @@ class Channel:
     visible: bool = True
     pyr: list = field(default_factory=list)
     samples_axis: bool = False   # True: the x axis counts samples, not seconds
+    kind: str = ""               # "" read from a file, "formula" or "script" (Calculated group)
+    formula: str = ""            # formula text, or the script's name for a script channel
+    calc: dict = field(default_factory=dict)   # time base and other settings of a calculated channel
 
     def __post_init__(self):
         if not self.pyr:
@@ -34,6 +37,10 @@ class Channel:
         if not self.unit:
             return self.name
         return f"{self.name} [{self.unit}]" if "(" in self.unit else f"{self.name} ({self.unit})"
+
+    @property
+    def calculated(self):
+        return bool(self.kind)
 
     @property
     def n(self):

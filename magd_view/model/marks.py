@@ -107,8 +107,16 @@ def sidecar_path(data_path):
 
 def save_marks(data_path, markers, limits):
     p = sidecar_path(data_path)
-    doc = {"app": "Mag-D View", "version": 1, "file": os.path.basename(data_path),
-           "markers": [asdict(m) for m in markers], "limits": [asdict(x) for x in limits]}
+    doc = {"app": "Mag-D View", "version": 1, "file": os.path.basename(data_path)}
+    try:   # keep what else is saved there (calculated channels)
+        with open(p, encoding="utf-8") as fh:
+            old = json.load(fh)
+        if isinstance(old, dict):
+            doc.update(old)
+    except (OSError, ValueError):
+        pass
+    doc["markers"] = [asdict(m) for m in markers]
+    doc["limits"] = [asdict(x) for x in limits]
     with open(p, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=1)
     return p

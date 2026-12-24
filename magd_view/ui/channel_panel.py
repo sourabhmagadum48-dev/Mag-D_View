@@ -18,6 +18,10 @@ class ChannelPanel(QWidget):
     changed = Signal()  # visibility or strip changed
     colorChanged = Signal(list)  # keys of channels whose colour changed
     overviewRequested = Signal(str)  # key of a channel to show in the overview
+    editRequested = Signal(object)       # a formula channel to edit
+    duplicateRequested = Signal(object)  # a formula channel to copy into a new one
+    recalcRequested = Signal(object)     # a formula channel to work out again
+    deleteRequested = Signal(list)       # calculated channels to delete
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -29,7 +33,7 @@ class ChannelPanel(QWidget):
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Channel", "Colour", "Unit", "Strip"])
         self.tree.setRootIsDecorated(True)
-        self.tree.setColumnWidth(COL_NAME, 114)
+        self.tree.setColumnWidth(COL_NAME, 132)
         self.tree.setColumnWidth(COL_COLOUR, 44)
         self.tree.setColumnWidth(COL_UNIT, 62)
         self.tree.setColumnWidth(COL_STRIP, 34)
@@ -61,14 +65,36 @@ class ChannelPanel(QWidget):
                 g.setFlags(g.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsAutoTristate)
                 g.setExpanded(True)
                 groups[c.group] = g
-            it = QTreeWidgetItem(g, [c.name, "", c.unit, str(c.strip + 1)])
+            it = QTreeWidgetItem(g, [self._name(c), "", c.unit, str(c.strip + 1)])
             self._paint(it, c)
+            if c.calculated:
+                f = it.font(0)
+                f.setItalic(True)
+                it.setFont(0, f)
+                it.setToolTip(0, self._calc_tip(c))
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(0, Qt.Checked if c.visible else Qt.Unchecked)
             it.setData(0, Qt.UserRole, c)
             self.items[c.key] = it
         self._quiet = False
         self._title()
+
+    @staticmethod
+    def _name(c):
+        if c.kind == "formula":
+            return f"ƒ {c.name}"
+        if c.kind == "script":
+            return f"py {c.name}"
+        return c.name
+
+    @staticmethod
+    def _calc_tip(c):
+        from ..calc import timebase as tb
+        head = f"{c.name} ({c.unit})" if c.unit else c.name
+        rate = f"{tb.rate_text(c.dt)}, {c.t0:.6g} to {c.t_end:.6g} s"
+        if c.kind == "formula":
+            return f"{head}\nFormula: {c.formula}\nTime base: {tb.describe(c.calc.get('timebase'))}\n{rate}"
+        return f"{head}\nMade by script {c.formula}\n{rate}\nRun the script again to bring it back next time."
 
     def _paint(self, it, c):
         it.setIcon(COL_COLOUR, swatch(c.color, 28, 10))
@@ -150,6 +176,16 @@ class ChannelPanel(QWidget):
             return
         used = sorted({c.strip for c in self.channels})
         m = QMenu(self)
+        calc = [c for c in chans if c.calculated]
+        if len(chans) == 1 and chans[0].kind == "formula":
+            c = chans[0]
+            m.addAction("Edit formula…", lambda: self.editRequested.emit(c))
+            m.addAction("Duplicate", lambda: self.duplicateRequested.emit(c))
+            m.addAction("Recalculate", lambda: self.recalcRequested.emit(c))
+        if calc:
+            m.addAction("Delete calculated channel" if len(calc) == 1 else
+                        f"Delete {len(calc)} calculated channels", lambda: self.deleteRequested.emit(calc))
+            m.addSeparator()
         m.addAction("Change colour…" if len(chans) == 1 else f"Change colour of {len(chans)} channels…",
                     lambda: self.change_color(chans))
         if len(chans) == 1:

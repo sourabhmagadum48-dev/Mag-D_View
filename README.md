@@ -1,4 +1,4 @@
-# Mag-D View 0.4.7: offline viewer for big test data
+# Mag-D View 0.5.0: offline viewer for big test data
 
 Part of the Mag-D tools. Earlier builds were called Mad G Viewer.
 0.3.0 brought the graphite look: black and dark gray, white HUD lines, logo G and icon 7,
@@ -9,7 +9,8 @@ off the plot; colours are changed in the channel list. 0.4.5 keeps negative (T m
 start times from the Open dialog, labels each strip's Y axis with its units, and adds
 View > Show sample dots. 0.4.6 opens HBM catman binary (.bin) files. 0.4.7 adds a light
 theme, a plot-only view (F11, F2, Esc), a choice of overview channel, and fixes CSVs
-bigger than 32 MB failing to open.
+bigger than 32 MB failing to open. 0.5.0 adds calculated channels: formulas
+(Calc > New calculated channel) and a Python script panel (F8).
 
 A fast viewer for large test data files. It opens TDMS, CSV and HBM catman .bin files, keeps every
 channel in memory as 32-bit floats, and draws only the min and max of each pixel
@@ -26,7 +27,7 @@ Live streaming is on hold; `magd_view/live/base.py` is the hook for it.
 
 ## Make the .exe (Windows only)
 Double-click `build_exe.bat`. It runs `setup_windows.bat` first if there is no `.venv`,
-installs PyInstaller, and builds **`dist\MagD-View-v<version>.exe`** (for example `MagD-View-v0.4.6.exe`): one file with the Mag-D View
+installs PyInstaller, and builds **`dist\MagD-View-v<version>.exe`** (for example `MagD-View-v0.5.0.exe`): one file with the Mag-D View
 icon built in and no console window. It takes a few minutes. Copy that one file anywhere
 and double-click it, or drop a .tdms, .csv or .bin file on it; Python is not needed to run it.
 The first start of a one-file .exe takes a few seconds while it unpacks. The `build`
@@ -72,6 +73,57 @@ py -3.12 -m venv .venv
 - **Export:** Ctrl+E writes the channels shown, between the cursors (or the view when
   cursors are off), to CSV. Ctrl+P saves a PNG of the plots.
 - **Status bar:** samples in view, points drawn, values read and redraw time.
+
+## Calculated channels (Calc menu)
+- **Formula channel:** Calc > New calculated channel (Ctrl+N, or the ƒ+ Calc button). Give it
+  a name and unit and type a formula, for example `[P tank LOX] - [Pc chamber]` or
+  `Thrust * 1000 / g0`. Double-click a channel or a function to insert it. The check line
+  says what's wrong as you type, or how many samples and how much memory it will take; Preview
+  draws it first. The channel goes in the **Calculated** group (`ƒ` in front) and works like
+  any other: cursors, readout, statistics, limits, CSV export.
+- **Formula language:** channels in square brackets (`[Pc chamber]`), or bare when the name has
+  no spaces (`Thrust`); `[Group/Name]` when two groups share a name. `+ - * / **`, brackets,
+  comparisons give 1 or 0. Functions: `abs sqrt exp log log10 sin cos tan atan2`,
+  `min(a, b) max(a, b) clip(x, lo, hi) where(cond, a, b)`, `deriv(x)` (per second),
+  `integ(x)` (running integral), `smooth(x, s)` (moving mean over s seconds), `tare(x, s)`
+  (minus its mean over the first s seconds), `shift(x, s)` (later by s seconds).
+  Constants `pi e g0`. A formula can use another calculated channel.
+- **Different rates:** the time base is the fastest input unless you pick the slowest input,
+  a channel or a fixed rate. Other inputs are interpolated onto it (the check line names
+  them), over the time where every input has data.
+- **Safe:** a formula is checked against a short list of what's allowed before it is worked
+  out; it can't run code or touch files.
+- **Edit, copy, delete:** right-click a calculated channel: Edit formula…, Duplicate,
+  Recalculate, Delete. Renaming one updates the formulas that use it; deleting one asks before
+  deleting the channels that use it.
+- **Keep them:** Calc > Save calculations with the file writes the formulas into
+  `<file>.magd.json` (next to markers and limits); they come back by themselves when you open
+  that file. Calc > Export calculation set / Import calculation set (`.magdcalc.json`) reuses
+  the formulas on another test with the same channel names; any it can't make are listed.
+
+## Script panel (Calc > Script panel, F8)
+- Python editor under the plots. Run (F5), Stop, New, Open…, Save, Save as…. The Script list
+  shows your scripts folder (`Documents\Mag-D View\scripts`) and three examples
+  (thrust_vs_pc.py, spectrum.py, channel_list.py). Data picks what the script gets: the whole
+  record, the time in view, or C1 to C2.
+- What a script gets: `ch["Pc chamber"]` (channels, with `.t .y .dt .t0 .unit .name`,
+  `.between(t1, t2)`, `.at(t)`, `.resample(dt)`; `ch.names()` lists them), `C1`, `C2`,
+  `VIEW`, `np` (NumPy) and `align(a, b, ...)`, which returns `t, ya, yb, ...` on one time base.
+- What it gives back: `add_channel("name", values, like=channel)` (or `dt=`, `t0=`, `unit=`,
+  `strip=`) adds a `py` channel to the Calculated group; `fig = figure("title")` then
+  `fig.plot(x, y, name=..., x="axis title", y="axis title")` or `fig.scatter(...)` opens a plot
+  window with Copy picture, Export PNG and Export CSV; `print()` goes to Output.
+- It runs in the background, so the app stays usable; Stop interrupts it. The test data is
+  read-only to scripts. Nothing is added when a script fails: Output shows the error and
+  the editor marks the line. Running a script again replaces its own channels.
+- Script channels are not saved with the file; run the script again to bring them back.
+- **Trust:** a script is a Python program with your rights on the PC (files, network).
+  Scripts never run by themselves. One you typed here, saved from here or an example runs
+  straight away; one opened from anywhere else asks first: Run once, Trust this file and run
+  (remembered for those exact contents), or Cancel. Share formulas rather than scripts where
+  you can.
+- In the .exe, scripts can use NumPy and the parts of Python the app itself uses. For SciPy
+  or other libraries, run Mag-D View from Python (`run_viewer.bat`) with them installed.
 
 ## Right-click plot menu
 Right-click any strip. The keys work too, at the spot under the pointer.
@@ -153,8 +205,11 @@ magd_view/
   model/              Channel, min/max pyramid, marks (markers, limits, crossings, stats)
   io/                 tdms_reader, csv_reader, catman_reader, export, reader registry
   view/decimate.py    per-pixel min/max
-  ui/                 main_window (incl. the plot menu), plot_area, plot_tools (dialogs),
-                      channel_panel, readout, open_dialog, theme,
+  calc/               formula (safe formula language), timebase (common time base),
+                      store (saving formulas), script (script runner and API), examples/
+  ui/                 main_window (incl. the plot menu and Calc menu), plot_area, plot_tools
+                      (dialogs), channel_panel, readout, open_dialog, formula_dialog,
+                      script_panel, figure_window, theme,
                       brand (Mag-D View icon and Mag-D logo, built in as SVG)
   live/base.py        LiveSource hook (live streaming on hold)
 tests/                pytest, uses sample-data/
@@ -168,6 +223,7 @@ assets/               magd-view.ico (icon, 16 to 256 px), magd-view.svg/.png, Ma
   untick channels or narrow the time range instead).
 - A TDMS copy of CSV files for faster repeat opens; saved workspaces.
 - Markers can't be dragged yet; remove one and add it again to move it.
+- Calculated channels on live streams; a built-in lowpass filter (use a script with SciPy).
 - catman .bin: not yet checked on a real QuantumX recording, on catman versions other than
   format ID 5012, or on 32-bit float exports from catman itself (only our own test file).
   Packed 16-bit integer exports are skipped.
@@ -179,4 +235,4 @@ assets/               magd-view.ico (icon, 16 to 256 px), magd-view.svg/.png, Ma
 - [docs/DESIGN.md](docs/DESIGN.md): how it works, file formats, memory sizing, known limits
 - [docs/BUILD.md](docs/BUILD.md): testing, building the .exe and releasing
 - [docs/ROADMAP.md](docs/ROADMAP.md): ideas not built yet
-- [docs/screenshots](docs/screenshots): screenshots from 0.3.0 to 0.4.6 (catman sample file)
+- [docs/screenshots](docs/screenshots): screenshots from 0.3.0 to 0.5.0 (formula dialog, script panel)

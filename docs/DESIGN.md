@@ -39,6 +39,34 @@ viewers; no code from any other viewer is used.
   the same layout for tests; a copy of the Rosette demo rebuilt with it matches the real
   file's size, data offset, data and trailer byte for byte.
 
+## Calculated channels (0.5.0)
+- **Formulas** (`calc/formula.py`): `[Name]` references are swapped for plain variable names, then
+  the text is parsed with `ast.parse(mode="eval")`. Every node must be a number, a channel, a
+  constant (pi, e, g0), an arithmetic or comparison operator, or a call to one of the listed
+  functions with the right number of values; anything else (dots, indexing, strings, lambda,
+  and/or, keywords) is refused with a plain message. The tree is then worked out with NumPy in
+  float64 and stored as float32 in a normal `Channel` with `kind="formula"`.
+- **Time base** (`calc/timebase.py`): the grid covers the time where all inputs have data. Default
+  step is the fastest input's, starting on one of its own samples so it is sliced, not
+  interpolated. Other inputs are linearly interpolated by index. Choices: fastest, slowest, a
+  channel, a fixed rate. Scripts use the same rule in `align()`.
+- **Dependencies:** a formula channel records its inputs' keys. Editing one hides itself and the
+  channels that depend on it from its own channel list (no loops). After an edit, recalculation or
+  rename, the channels that use it are worked out again in list order.
+- **Saving** (`calc/store.py`): name, unit, formula, time base and colour, in the `calculations`
+  list of `<file>.magd.json` or a `.magdcalc.json` set. Rebuilt in order on open or import;
+  failures are reported, not dropped silently. Saving markers keeps the formulas and the other way
+  round.
+- **Scripts** (`calc/script.py`, `ui/script_panel.py`): the code is compiled and run with `exec` on a
+  QThread. Its namespace holds `ch` (read-only views of the channel arrays, cut to the chosen
+  range), `C1 C2 VIEW np align add_channel figure print`. Results (new channels, figures, output)
+  are collected and handed to the main window only after a clean finish. Stop raises
+  KeyboardInterrupt in the script's thread (`PyThreadState_SetAsyncExc`), so it acts between
+  Python steps, not inside one long NumPy call.
+- **Trust:** scripts opened from a file are run only after the trust prompt unless their SHA-256 is
+  in the trusted list (QSettings `scripts/trusted`) or they are one of the bundled examples. Scripts
+  typed or saved in the panel are trusted. Nothing runs scripts automatically.
+
 ## Memory sizing (float32)
 | Rate | Per channel per hour |
 |---|---|
@@ -65,7 +93,8 @@ magd_view/
   model/              Channel, min/max pyramid, marks (markers, limits, crossings, stats)
   io/                 tdms_reader, csv_reader, catman_reader, export, reader registry
   view/decimate.py    per-pixel min/max
+  calc/               formula, timebase, store, script, examples/
   ui/                 main_window, plot_area, plot_tools, channel_panel, readout,
-                      open_dialog, theme, brand
+                      open_dialog, formula_dialog, script_panel, figure_window, theme, brand
   live/base.py        LiveSource hook (live streaming on hold)
 ```
