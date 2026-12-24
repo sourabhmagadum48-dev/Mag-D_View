@@ -1,6 +1,6 @@
 """2D viewers: DXF/DWG drawings, SVG, images and PDF. Pan, zoom to cursor, fit, layers and measuring."""
 import os, math
-from PySide6.QtCore import Qt, QPointF, QRectF, Signal
+from PySide6.QtCore import QTimer, Qt, QPointF, QRectF, Signal
 from PySide6.QtGui import QPainter, QPen, QColor, QTransform, QPixmap, QBrush, QFont
 from PySide6.QtWidgets import (QGraphicsView, QGraphicsScene, QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QListWidget,
                                QListWidgetItem, QLabel, QComboBox, QGraphicsLineItem, QGraphicsSimpleTextItem, QToolTip)
@@ -33,11 +33,25 @@ class ZoomView(QGraphicsView):
 
     def fit(self):
         r = self.scene().itemsBoundingRect()
+        if not self.isVisible() or self.viewport().width() < 50 or self.viewport().height() < 50:
+            self._fit_pending = True      # 0.6.0 bug: fitting a hidden tab at zero size left a blank canvas
+            return
+        self._fit_pending = False
         if r.isValid() and r.width() > 0:
             self.resetTransform()
             if self.flip_y:
                 self.scale(1, -1)
             self.fitInView(r.adjusted(-r.width() * .03, -r.height() * .03, r.width() * .03, r.height() * .03), Qt.KeepAspectRatio)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if getattr(self, "_fit_pending", False):
+            QTimer.singleShot(0, self.fit)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if getattr(self, "_fit_pending", False):
+            QTimer.singleShot(0, self.fit)
 
     def wheelEvent(self, e):
         f = 1.2 if e.angleDelta().y() > 0 else 1 / 1.2

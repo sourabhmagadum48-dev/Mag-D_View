@@ -2,9 +2,10 @@
 built the first time you pick CAD, so its 3D and CAD libraries load only then."""
 import os
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSettings
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QApplication, QLabel, QStackedWidget, QWidget, QVBoxLayout
+from PySide6.QtWidgets import QWidgetAction
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QStackedWidget, QWidget, QVBoxLayout
 
 from . import theme
 
@@ -47,7 +48,7 @@ class Sections:
         from ..cad.ui.common import segmented
         tb = self.mw.toolbar
         acts = tb.actions()
-        self.switch = segmented(["DATA", "CAD"], self.show)
+        self.switch = segmented(["DATA", "CAD"], self.ask_show)
         self.switch.setObjectName("sectionSwitch")
         for b in self.switch.buttons:
             b.setMinimumWidth(58)
@@ -59,8 +60,19 @@ class Sections:
         self.data_tb = [a for a in tb.actions() if a not in (acts[0], self.switch_action, sep)]
         self.a_data = QAction("Data section", self.mw); self.a_data.setShortcut(QKeySequence("Ctrl+1"))
         self.a_cad = QAction("CAD section", self.mw); self.a_cad.setShortcut(QKeySequence("Ctrl+2"))
-        self.a_data.triggered.connect(lambda: self.show(DATA)); self.a_cad.triggered.connect(lambda: self.show(CAD))
+        self.a_data.triggered.connect(lambda: self.ask_show(DATA)); self.a_cad.triggered.connect(lambda: self.ask_show(CAD))
         self.mw.addAction(self.a_data); self.mw.addAction(self.a_cad)
+        # Theme switch at the top right, beside the menus, shown in both sections (0.6.0 had it only under
+        # View > Theme). The menu bar's corner never overflows, unlike a crowded toolbar.
+        names = list(theme.THEMES)
+        self.theme_switch = segmented([theme.LABELS[n].replace("&", "").upper() for n in names],
+                                      lambda i: self.mw.set_theme(names[i]), names.index(theme.NAME) if theme.NAME in names else 0)
+        self.theme_switch.setObjectName("themeSwitch")
+        for b, n in zip(self.theme_switch.buttons, names):
+            b.setToolTip(f"{theme.LABELS[n].replace('&', '')} theme for the whole app (Ctrl+Shift+T steps through them)")
+        self._theme_corner = corner = QWidget(self.mw.menuBar()); ch = QHBoxLayout(corner); ch.setContentsMargins(0, 2, 8, 2); ch.setSpacing(6)
+        lab = QLabel("THEME"); lab.setObjectName("hud"); ch.addWidget(lab); ch.addWidget(self.theme_switch)
+        self.mw.menuBar().setCornerWidget(corner, Qt.TopRightCorner)
 
     def _cad_menu(self):
         mb = self.mw.menuBar()
@@ -71,7 +83,7 @@ class Sections:
         self.a_cmodels = A("3D model folders for boards…", lambda: self._with_cad(lambda c: c.model_folders()))
         self.a_cclose = A("Close tab", lambda: self._with_cad(lambda c: c.close_tab()), "Ctrl+W")
         self.a_cclear = A("Clear recent list", lambda: self._with_cad(lambda c: c.clear_recent()))
-        self.a_cback = A("Back to Data", lambda: self.show(DATA))
+        self.a_cback = A("Back to Data", lambda: self.ask_show(DATA))
         for a in (self.a_copen, self.a_cfolder, None, self.a_cmodels, None, self.a_cclose, self.a_cclear, None, self.a_cback):
             m.addSeparator() if a is None else m.addAction(a)
         self.cad_actions = [self.a_copen, self.a_cfolder, self.a_cmodels, self.a_cclose, self.a_cclear, self.a_cback]
@@ -95,6 +107,9 @@ class Sections:
 
         def themed(name):
             set_theme(name)
+            names = list(theme.THEMES)
+            if theme.NAME in names:
+                self.theme_switch.buttons[names.index(theme.NAME)].setChecked(True)
             if self.cad is not None:
                 self.cad.refresh_theme()
         mw.set_theme = themed
@@ -129,6 +144,36 @@ class Sections:
             self.cad.open_path(path)
 
     # ------------------------------------------------------------ switching
+    def ask_show(self, which):
+        """Switch when the person asks (button, Ctrl+1/2, menu): confirm first."""
+        if which == self.mode:
+            self.switch.buttons[which].setChecked(True)
+            return
+        st = QSettings()
+        if st.value("ui/confirm_section_switch", True, type=bool):
+            from PySide6.QtWidgets import QMessageBox, QCheckBox
+            name = "CAD" if which == CAD else "Data"
+            other = "Data" if which == CAD else "CAD"
+            box = QMessageBox(self.mw)
+            box.setWindowTitle("Switch section")
+            box.setIcon(QMessageBox.Question)
+            box.setText(f"Switch to the {name} section?")
+            box.setInformativeText(f"Your open {other} files stay open. You can come back any time.")
+            box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
+            box.setDefaultButton(QMessageBox.Yes)
+            box.button(QMessageBox.Yes).setText(f"Switch to {name}")
+            cb = QCheckBox("Don't ask again", box); box.setCheckBox(cb)
+            ok = box.exec() == QMessageBox.Yes
+            skip = cb.isChecked()
+            from shiboken6 import delete as _delete
+            _delete(box)
+            if ok and skip:
+                st.setValue("ui/confirm_section_switch", False)
+            if not ok:
+                self.switch.buttons[self.mode].setChecked(True)
+                return
+        self.show(which)
+
     def show(self, which):
         mw = self.mw
         if which == self.mode:
@@ -170,7 +215,10 @@ class Sections:
         if self._saved is not None:
             return
         own = set(self.cad_actions) | {self.a_data, self.a_cad, mw.a_exit, mw.a_about, mw.a_theme, *mw.a_themes.values()}
-        acts = [a for a in mw.findChildren(QAction) if a not in own and a.menu() is None and a.isEnabled()]
+        # Only real commands: a toolbar's widget actions (logo, the DATA | CAD switch itself, hints) stay enabled,
+        # or the switch would be disabled and DATA could not be clicked.
+        acts = [a for a in mw.findChildren(QAction) if a not in own and a.menu() is None and a.isEnabled()
+                and not isinstance(a, QWidgetAction)]
         menus = self._data_menus()
         self._saved = dict(acts=acts, menus=[m for m in menus if m.isVisible()], tb=[a for a in self.data_tb if a.isVisible()],
                            status=mw.statusBar().isVisible(), script=mw.script.isVisible())
@@ -202,7 +250,10 @@ class Sections:
         if s is None:
             return
         for a in s["acts"]:
-            a.setEnabled(True)
+            try:
+                a.setEnabled(True)
+            except RuntimeError:          # a menu's action deleted while in CAD
+                pass
         for m in s["menus"]:
             m.setVisible(True)
         for a in s["tb"]:

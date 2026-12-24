@@ -2,9 +2,26 @@
 import os, shutil, tempfile
 
 
+def find_oda():
+    """ODA installs into a versioned folder (C:\\Program Files\\ODA\\ODAFileConverter 26.x.0), which ezdxf's
+    default path misses (0.6.0 bug: DWG said "not installed" when it was). Newest version wins."""
+    import glob, re
+    hits = []
+    for root in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+        hits += glob.glob(os.path.join(root, "ODA", "ODAFileConverter*", "ODAFileConverter.exe"))
+    if not hits:
+        return shutil.which("ODAFileConverter")
+    ver = lambda p: [int(x) for x in re.findall(r"\d+", os.path.basename(os.path.dirname(p)))]
+    return sorted(hits, key=ver)[-1]
+
+
 def oda_available():
     try:
+        import ezdxf
         from ezdxf.addons import odafc
+        exe = find_oda()
+        if exe and os.name == "nt":
+            ezdxf.options.set("odafc-addon", "win_exec_path", exe)
         return bool(odafc.is_installed())
     except Exception:
         return False
@@ -12,8 +29,8 @@ def oda_available():
 
 def dwg_to_dxf(path):
     if not oda_available():
-        raise IOError("DWG needs the free ODA File Converter (opendesign.com). Install it once, then DWG files open here. "
-                      "Or ask for a DXF or PDF export.")
+        raise IOError("DWG needs the free ODA File Converter (opendesign.com). Run setup_windows.bat again and answer Y "
+                      "to start ODA's installer, then DWG files open here. Or ask for a DXF or PDF export.")
     from ezdxf.addons import odafc
     out = os.path.join(tempfile.mkdtemp(prefix="magd_dwg_"), os.path.splitext(os.path.basename(path))[0] + ".dxf")
     odafc.convert(path, out, version="R2018", audit=True, replace=True)

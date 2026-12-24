@@ -21,19 +21,47 @@ def _env_dir():
     if _ENV_DIR and os.path.isdir(_ENV_DIR):
         return _ENV_DIR
     from PIL import Image
-    d = tempfile.mkdtemp(prefix="magd_env_"); N = 128
+    d = tempfile.mkdtemp(prefix="magd_env2_"); N = 128
     a = (np.arange(N) + .5) / N * 2 - 1; u, v = np.meshgrid(a, -a); one = np.ones_like(u)
     faces = {"posx": (one, v, -u), "negx": (-one, v, u), "posy": (u, one, -v), "negy": (u, -one, v), "posz": (u, v, one), "negz": (-u, v, -one)}
     for f, (x, y, z) in faces.items():
         n = np.sqrt(x * x + y * y + z * z); x, y, z = x / n, y / n, z / n
-        base = np.where(y > 0, 0.58 + 0.32 * y, 0.26 + 0.26 * (1 + y))
-        for lx, ly, lz, s, k in ((0.5, 0.75, 0.43, 0.10, 2.0), (-0.7, 0.5, -0.5, 0.15, 0.9), (0.0, 0.2, -1.0, 0.2, 0.5)):
+        # +y here is "up"; the renderer is told that it is the world's +Z (models are Z-up).
+        base = np.where(y > 0, 0.42 + 0.16 * y, 0.30 + 0.12 * (1 + y))      # soft white studio walls; the boxes add highlights
+        for lx, ly, lz, sz, k in ((0.0, 1.0, 0.15, 0.22, 2.0),      # big soft box overhead (main light)
+                                  (0.55, 0.55, 0.62, 0.10, 1.6),    # front-left strip
+                                  (-0.65, 0.35, -0.65, 0.08, 1.1),  # back-right rim strip
+                                  (0.0, -1.0, 0.0, 0.6, 0.35)):     # light bounced off the table
             l = np.array([lx, ly, lz]); l = l / np.linalg.norm(l)
-            base = base + k * np.exp(-(1 - (x * l[0] + y * l[1] + z * l[2])) / s * 6)
-        img = np.clip(base * 200, 0, 255).astype(np.uint8)
+            base = base + k * np.exp(-(1 - (x * l[0] + y * l[1] + z * l[2])) / sz * 6)
+        img = np.clip(base * 190, 0, 255).astype(np.uint8)
         Image.fromarray(np.dstack([img, img, img])).save(os.path.join(d, f + ".jpg"))
     _ENV_DIR = d
     return d
+
+
+def material_groups(mesh, part, span):
+    """Split a small part (an electronic component or a fastener) into metal, gold and plastic surfaces by
+    the colours its file gives them, so pins and shells shine like metal and bodies stay plastic.
+    Large parts (enclosures, plates) keep one material: a light grey lid is not chrome."""
+    rgb = np.asarray(mesh.cell_data["rgb"], np.float32) / 255.0
+    b = mesh.bounds
+    small = max(b[1] - b[0], b[3] - b[2], b[5] - b[4]) < 0.2 * span
+    if part.metallic or not small or not len(rgb):
+        return [(mesh, part.metallic, part.roughness)]
+    mx, mn = rgb.max(1), rgb.min(1); sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
+    r, g, bl = rgb[:, 0], rgb[:, 1], rgb[:, 2]
+    hue = (np.degrees(np.arctan2(np.sqrt(3) * (g - bl), 2 * r - g - bl)) + 360) % 360
+    gold = (hue > 30) & (hue < 62) & (sat > 0.32) & (mx > 0.45)
+    silver = (sat < 0.12) & (mx > 0.62)
+    dark = (mx < 0.22) & ~gold & ~silver
+    rest = ~(gold | silver | dark)
+    out = []
+    for mask, metal, rough in ((gold, 1.0, 0.28), (silver, 1.0, 0.32), (dark, 0.0, 0.55), (rest, 0.0, 0.42)):
+        if mask.any():
+            sub = mesh if mask.all() else mesh.extract_cells(np.where(mask)[0]).extract_surface()
+            out.append((sub, metal, rough))
+    return out
 
 
 def software_renderer(plotter):
@@ -83,13 +111,18 @@ class Viewer3D(QWidget):
         tb = [tool("FIT", "Fit everything (F)", cb=lambda: self.view("fit")), None]
         for n, k in (("ISO", "iso"), ("TOP", "top"), ("UNDERSIDE", "bottom"), ("FRONT", "front"), ("BACK", "back"), ("LEFT", "left"), ("RIGHT", "right")):
             tb.append(tool(n, f"{n.title()} view", cb=lambda _=False, k=k: self.view(k)))
+        self.c_goto = QComboBox(); self.c_goto.setToolTip("Go to a group of parts (from the file's assembly and part references)")
+        self.c_goto.setMinimumWidth(150); self.c_goto.activated.connect(self._goto)
+        tb += [self.c_goto]
         self.b_measure = tool("MEASURE", "Click two points to measure", checkable=True, cb=self._measure_mode)
         self.b_quality = tool("STUDIO", "Soft shadows and ambient occlusion (turn off for very large models)", checkable=True, checked=True, cb=self._set_quality)
         self.b_floor = tool("FLOOR", "Show the floor and its shadow", checkable=True, checked=True, cb=self._set_floor)
         self.b_up = tool("UP: Z", "Which file axis points up (some tools export Y-up)", cb=self._toggle_up)
         tb += [None, self.b_measure, None, self.b_quality, self.b_floor, self.b_up, None,
                tool("PICTURE", "Save a PNG of this view", cb=self.save_picture), tool("+", "Zoom in", cb=lambda: self._zoom(1.25)),
-               tool("−", "Zoom out", cb=lambda: self._zoom(0.8)), tool("RESET", "Reset view, explode, lift and section", cb=self.reset)]
+               tool("−", "Zoom out", cb=lambda: self._zoom(0.8)), tool("RESET", "Reset view, explode, lift and section", cb=self.reset), None,
+               tool("ADD FILE", "Add another 3D file or KiCad board to this view (for example the board inside its case)", cb=self.add_file_dialog),
+               tool("FULL SCREEN", "Full screen (Esc or F11 comes back)", cb=self.toggle_full_screen)]
         lay.addWidget(button_row(*tb))
         split = QSplitter(Qt.Horizontal)
         self.plotter = QtInteractor(self, auto_update=False)
@@ -106,8 +139,15 @@ class Viewer3D(QWidget):
         iren = self.plotter.iren.interactor
         iren.AddObserver("MouseMoveEvent", self._on_move)
         iren.AddObserver("LeftButtonPressEvent", self._on_press, 1.0)
-        iren.AddObserver("LeftButtonReleaseEvent", self._on_release, 1.0)
+        # The camera style swallows VTK's LeftButtonRelease (0.6.0 bug: measure and click-to-pick never fired),
+        # so clicks are read from Qt's own mouse events on the 3D widget.
+        self.plotter.interactor.installEventFilter(self)
         self._press_xy = None
+        iren.AddObserver("StartInteractionEvent", self._moving, 1.0)
+        iren.AddObserver("EndInteractionEvent", self._still, 1.0)
+        self._settle_timer = QTimer(self); self._settle_timer.setSingleShot(True); self._settle_timer.timeout.connect(self.settle)
+        self._sharp = False
+        self._fit_pending = False
         self.software = None          # found out once the window is on screen
         self._apply_background()
 
@@ -180,9 +220,13 @@ class Viewer3D(QWidget):
                                     opacity=p.opacity, render=False, reset_camera=False)
                     a.prop.SetBaseColorTexture(t)
                 else:
-                    a = pl.add_mesh(mm, scalars="rgb", rgb=True, pbr=True, roughness=p.roughness, metallic=p.metallic,
-                                    smooth_shading=True, opacity=p.opacity, render=False, reset_camera=False, show_scalar_bar=False)
-                acts.append(a)
+                    for sub, metal, rough in material_groups(mm, p, self.span):
+                        a = pl.add_mesh(sub, scalars="rgb", rgb=True, pbr=True, roughness=rough, metallic=metal,
+                                        smooth_shading=True, opacity=p.opacity, render=False, reset_camera=False, show_scalar_bar=False)
+                        acts.append(a)
+                    a = None
+                if a is not None:
+                    acts.append(a)
             for tm, img in p.textured:
                 t = pv.Texture(img); t.SetUseSRGBColorSpace(True); t.SetInterpolate(True); t.SetMipmap(True)
                 a = pl.add_mesh(tm.compute_normals(), texture=t, pbr=True, roughness=0.32, metallic=0.0, render=False, reset_camera=False)
@@ -196,6 +240,7 @@ class Viewer3D(QWidget):
         self._floor_actor = None
         self._build_floor()
         self._fill_tree()
+        self._fill_goto()
         self.chk_labels.setVisible(any(p.labels is not None for p in asm.parts))
         notes = list(asm.notes)
         if self.software and not self.b_quality.isChecked():
@@ -210,7 +255,44 @@ class Viewer3D(QWidget):
         if many:
             self.b_quality.setChecked(False)
         self.view("iso")
+        self._fit_pending = not (self.isVisible() and self.plotter.interactor.width() > 50)
+        self._settle_timer.start(300)
         self.status.emit(self._facts())
+
+    # ------------------------------------------------------------------ fit when first shown, sharpen when still
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(0, self._fit_if_pending)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self._fit_if_pending)
+
+    def _fit_if_pending(self):
+        """A file opened in a tab that wasn't on screen was framed for a window of no size; frame it now."""
+        if self._fit_pending and self.asm is not None and self.isVisible() and self.plotter.interactor.width() > 50:
+            self._fit_pending = False
+            self.view("iso")
+
+    def _moving(self, *a):
+        self._settle_timer.stop()
+        if self._sharp:
+            try:
+                self.plotter.enable_anti_aliasing("fxaa"); self._sharp = False
+            except Exception:
+                pass
+
+    def _still(self, *a):
+        self._settle_timer.start(250)
+
+    def settle(self):
+        """When the view stops moving, draw it once more with 4x supersampling (fine pins and text sharpen)."""
+        if self.asm is None or not self.b_quality.isChecked() or self._light_only():
+            return
+        try:
+            self.plotter.enable_anti_aliasing("ssaa"); self._sharp = True; self._render()
+        except Exception:
+            pass
 
     def _facts(self):
         a = self.asm; sx, sy, sz = a.size()
@@ -306,7 +388,10 @@ class Viewer3D(QWidget):
                 pass
         else:
             try:
-                self.plotter.set_environment_texture(__import__("pyvista").cubemap(_env_dir(), prefix="", ext=".jpg"), is_srgb=True)
+                ren = self.plotter.renderer
+                ren.set_environment_texture(__import__("pyvista").cubemap(_env_dir(), prefix="", ext=".jpg"), is_srgb=True,
+                                            show_background=False)
+                ren.SetEnvironmentUp(0, 0, 1); ren.SetEnvironmentRight(1, 0, 0)   # the studio's ceiling is above Z-up models
             except Exception:
                 pass
         self._lights()
@@ -324,10 +409,10 @@ class Viewer3D(QWidget):
         pl = self.plotter
         pl.remove_all_lights()
         c = getattr(self, "center", np.zeros(3)); s = getattr(self, "span", 100.0)
-        key = pv.Light(position=(c[0] - s * 0.8, c[1] - s * 1.1, c[2] + s * 1.6), focal_point=tuple(c), intensity=0.9,
-                       positional=True, cone_angle=70, show_actor=False)
-        fill = pv.Light(position=(c[0] + s * 1.2, c[1] - s * 0.2, c[2] + s * 0.8), focal_point=tuple(c), intensity=0.35)
-        head = pv.Light(light_type="headlight", intensity=0.45 if self._light_only() else 0.15)
+        key = pv.Light(position=(c[0] - s * 0.5, c[1] - s * 0.7, c[2] + s * 2.2), focal_point=tuple(c), intensity=1.3,
+                       positional=True, cone_angle=60, show_actor=False)          # overhead soft key: shadows fall short and below
+        fill = pv.Light(position=(c[0] + s * 1.4, c[1] - s * 0.6, c[2] + s * 0.6), focal_point=tuple(c), intensity=0.3)
+        head = pv.Light(light_type="headlight", intensity=0.45 if self._light_only() else 0.08)
         for l in (key, fill, head):
             pl.add_light(l)
 
@@ -337,9 +422,9 @@ class Viewer3D(QWidget):
             return
         b = self.asm.bounds(); s = self.span
         z = b[4] - s * 0.002
-        f = pv.Plane(center=((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, z), direction=(0, 0, 1), i_size=s * 6, j_size=s * 6)
+        f = pv.Plane(center=((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, z), direction=(0, 0, 1), i_size=s * 12, j_size=s * 12)
         _, _, floor = studio_colours()
-        self._floor_actor = self.plotter.add_mesh(f, color=floor, pbr=True, roughness=0.9, render=False, reset_camera=False, pickable=False)
+        self._floor_actor = self.plotter.add_mesh(f, color=floor, pbr=True, roughness=1.0, metallic=0.0, render=False, reset_camera=False, pickable=False)
         self._floor_actor.SetVisibility(self.b_floor.isChecked())
 
     def _set_floor(self, on):
@@ -426,12 +511,37 @@ class Viewer3D(QWidget):
         g = max(tops, key=tops.get)
         return {i for i, p in enumerate(self.asm.parts) if (p.group or p.name) == g}
 
+    def _shell_parts(self):
+        """With nothing selected, see-through goes to the case: the biggest parts (within 70% of the largest)."""
+        size = {}
+        for i, p in enumerate(self.asm.parts):
+            if p.mesh is not None and p.mesh.n_cells:
+                b = p.mesh.bounds; size[i] = math.dist(b[0::2], b[1::2])
+        if not size:
+            return set()
+        big = max(size.values())
+        return {i for i, d in size.items() if d >= 0.7 * big}
+
     def _alpha(self, v, lab):
         if lab is not None: lab.setText(f"{v}%")
-        targets = self.selected or set(range(len(self.actors)))
-        for i in targets:
-            for a in self.actors[i]:
-                a.prop.opacity = 1 - v / 100.0
+        if self.asm is None: return
+        targets = self.selected or self._shell_parts()
+        for i, acts in enumerate(self.actors):
+            for a in acts:
+                a.prop.opacity = 1 - v / 100.0 if i in targets else 1.0
+        self._translucent(v > 0)
+
+    def _translucent(self, on):
+        """VTK's shadow and ambient-occlusion passes can't draw see-through parts (0.6.0 drew an empty view),
+        so while anything is see-through those two passes pause and depth peeling sorts the glass."""
+        pl = self.plotter
+        try:
+            if on:
+                pl.disable_shadows(); pl.disable_ssao(); pl.enable_depth_peeling(number_of_peels=8)
+            else:
+                pl.disable_depth_peeling(); self._set_quality(self.quality); return
+        except Exception:
+            pass
         self._render()
 
     def _section(self, v, lab):
@@ -481,6 +591,140 @@ class Viewer3D(QWidget):
         pl.camera.view_angle = 30
         pl.reset_camera(bounds=b); pl.camera.zoom(1.2)
         self._render()
+
+    def frame(self, bounds, pad=1.6):
+        """Keep the view direction, centre on `bounds` and zoom so they fill the view."""
+        pl = self.plotter; b = np.array(bounds, float)
+        c = np.array([(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2])
+        r = max(np.linalg.norm(b[1::2] - b[0::2]) / 2, self.span * 0.01)
+        cam = pl.camera; d = np.array(cam.position) - np.array(cam.focal_point); d /= (np.linalg.norm(d) or 1)
+        dist = r * pad / math.tan(math.radians(cam.view_angle / 2))
+        cam.focal_point = tuple(c); cam.position = tuple(c + d * dist)
+        pl.renderer.ResetCameraClippingRange(); self._render()
+
+    def _part_bounds(self, idxs):
+        lo = np.full(3, np.inf); hi = np.full(3, -np.inf)
+        for i in idxs:
+            for a in self.actors[i]:
+                if a.GetVisibility():
+                    bb = a.GetBounds(); lo = np.minimum(lo, bb[0::2]); hi = np.maximum(hi, bb[1::2])
+        return None if not np.all(np.isfinite(lo)) else [lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]]
+
+    def _zoom_to_part(self, xy):
+        """Double-click a part: zoom to it and show its details."""
+        idx, _ = self._pick(xy)
+        if idx is None:
+            self.view("fit"); return
+        b = self._part_bounds([idx])
+        if b is not None:
+            self.frame(b, pad=2.2)
+        self._on_release(None, None, xy) if not self.b_measure.isChecked() else None
+
+    # named groups: the file's own top-level groups, plus kinds read from part references (J1, U3, K2 ...)
+    REF_KINDS = (("J", "Connectors"), ("P", "Connectors"), ("CN", "Connectors"), ("USB", "Connectors"), ("K", "Relays"),
+                 ("U", "Chips (U)"), ("IC", "Chips (U)"), ("Q", "Transistors"), ("D", "Diodes and LEDs"), ("LED", "Diodes and LEDs"),
+                 ("C", "Capacitors"), ("L", "Inductors"), ("F", "Fuses"), ("SW", "Switches"), ("Y", "Crystals"), ("X", "Crystals"),
+                 ("TP", "Test points"), ("H", "Mounting holes"), ("MH", "Mounting holes"), ("R", "Resistors"))
+
+    def view_groups(self):
+        import re
+        groups = {}
+        if self.asm is None:
+            return groups
+        for i, p in enumerate(self.asm.parts):
+            g = p.group
+            if g:
+                groups.setdefault(g, []).append(i)
+            m = re.match(r"^([A-Z]{1,3})\d+\b", p.name or "")
+            if m:
+                for pre, kind in self.REF_KINDS:
+                    if m.group(1) == pre:
+                        groups.setdefault(kind, []).append(i); break
+        kinds = {k for _, k in self.REF_KINDS}
+        ref = {g: v for g, v in groups.items() if g in kinds}
+        same = {frozenset(v) for v in ref.values()}
+        # the file's own groups, minus one-off "X parts" bins and any that repeat a reference group
+        top = {g: v for g, v in groups.items() if g not in kinds and len(v) < len(self.asm.parts)
+               and not (len(v) == 1 and g.endswith(" parts")) and frozenset(v) not in same}
+        return dict(list(top.items())[:12] + sorted(ref.items()))
+
+    def _fill_goto(self):
+        self.c_goto.blockSignals(True); self.c_goto.clear(); self.c_goto.addItem("GO TO …")
+        self._groups = self.view_groups()
+        for g, v in self._groups.items():
+            self.c_goto.addItem(f"{g} ({len(v)})", g)
+        self.c_goto.setVisible(bool(self._groups)); self.c_goto.blockSignals(False)
+
+    def _goto(self, i):
+        g = self.c_goto.itemData(i)
+        if not g:
+            return
+        idxs = self._groups.get(g, [])
+        self.tree.clearSelection()
+        for k in idxs:
+            it = self._item_for(k)
+            if it is not None:
+                it.setSelected(True)
+        b = self._part_bounds(idxs)
+        if b is not None:
+            self.frame(b, pad=1.8)
+        self.status.emit(f"{g}: {len(idxs)} part{'s' if len(idxs) != 1 else ''}")
+        self.c_goto.setCurrentIndex(0)
+
+    def toggle_full_screen(self):
+        w = self.window()
+        if w.isFullScreen():
+            w.showNormal() if not getattr(self, "_was_max", False) else w.showMaximized()
+        else:
+            self._was_max = w.isMaximized(); w.showFullScreen()
+            self.status.emit("Full screen: Esc or F11 comes back")
+
+    # ------------------------------------------------------------------ add a second file to the scene
+    def add_file_dialog(self):
+        from .. import formats
+        f, _ = QFileDialog.getOpenFileName(self, "Add a 3D file or KiCad board to this view", "",
+                                           "3D files and KiCad boards (*.step *.stp *.iges *.igs *.brep *.stl *.obj *.ply *.3mf *.glb *.gltf *.wrl *.kicad_pcb);;All files (*)")
+        if f:
+            self.add_file(f)
+
+    def add_file(self, path):
+        """Put another file's parts into this view at the file's own coordinates (both files from the same design
+        usually share an origin). If the two don't overlap at all, the new one is centred over the first in X and Y."""
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import QSettings
+        from .. import load3d, kicad
+        from ..model import Assembly
+        if self.asm is None:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            if path.lower().endswith(".kicad_pcb"):
+                d = QSettings().value("cad/model_dirs", []) or []
+                new = kicad.board_assembly(path, extra_model_dirs=[x for x in (d if isinstance(d, list) else [d]) if x])
+            else:
+                new = load3d.load(path)
+        except Exception as e:
+            QApplication.restoreOverrideCursor(); self.status.emit(f"Couldn't add {os.path.basename(path)}: {e}"); return
+        stem = os.path.splitext(os.path.basename(path))[0]
+        first = self.asm.name or "First file"
+        for p in self.asm.parts:
+            p.group = p.group or first
+        a, b = np.array(self.asm.bounds()), np.array(new.bounds())
+        overlap = a[0] <= b[1] and b[0] <= a[1] and a[2] <= b[3] and b[2] <= a[3]
+        shift = np.zeros(3)
+        if not overlap:
+            shift[:2] = [(a[0] + a[1]) / 2 - (b[0] + b[1]) / 2, (a[2] + a[3]) / 2 - (b[2] + b[3]) / 2]
+        for p in new.parts:
+            if shift.any():
+                if p.mesh is not None: p.mesh = p.mesh.translate(shift, inplace=False)
+                p.textured = [(tm.translate(shift, inplace=False), img) for tm, img in (p.textured or [])]
+                if p.labels is not None: p.labels = p.labels.translate(shift, inplace=False)
+            p.path = (stem,) + tuple(p.path or (p.name,)); p.group = p.group or stem
+        notes = list(self.asm.notes) + [f"Added {os.path.basename(path)}" + ("" if overlap else
+                 ": the two files don't share an origin, so it is centred over the first in X and Y")]
+        merged = Assembly(self.asm.name + " + " + stem, list(self.asm.parts) + list(new.parts), self.asm.fmt, self.asm.units, notes, dict(self.asm.facts))
+        QApplication.restoreOverrideCursor()
+        self.set_assembly(merged)
 
     def _shown_bounds(self):
         """Bounds of the parts on screen (never the floor), so Fit frames the model."""
@@ -550,8 +794,25 @@ class Viewer3D(QWidget):
     def _on_press(self, obj, ev):
         self._press_xy = obj.GetEventPosition()
 
-    def _on_release(self, obj, ev):
-        xy = obj.GetEventPosition()
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if obj is self.plotter.interactor and ev.type() == QEvent.MouseButtonDblClick and ev.button() == Qt.LeftButton:
+            r = obj.devicePixelRatioF()
+            xy = (int(ev.position().x() * r), int((obj.height() - ev.position().y()) * r - 1))
+            QTimer.singleShot(0, lambda: self._zoom_to_part(xy)); return True
+        if obj is self.plotter.interactor and ev.type() == QEvent.KeyPress and ev.key() in (Qt.Key_Escape, Qt.Key_F11) \
+                and self.window().isFullScreen() and not self.measure_pts:
+            self.toggle_full_screen(); return True
+        if obj is self.plotter.interactor and ev.type() == QEvent.MouseButtonRelease and ev.button() == Qt.LeftButton:
+            r = obj.devicePixelRatioF()
+            x, y = ev.position().x() * r, (obj.height() - ev.position().y()) * r - 1
+            QTimer.singleShot(0, lambda xy=(int(round(x)), int(round(y))): self._on_release(None, None, xy))
+        elif obj is self.plotter.interactor and ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_Escape and self.measure_pts:
+            self._clear_measure(); return True
+        return False
+
+    def _on_release(self, obj, ev, xy=None):
+        xy = xy if xy is not None else obj.GetEventPosition()
         if self._press_xy is None or abs(xy[0] - self._press_xy[0]) + abs(xy[1] - self._press_xy[1]) > 3:
             return
         if self.b_measure.isChecked():
@@ -576,7 +837,7 @@ class Viewer3D(QWidget):
 
     def _measure_mode(self, on):
         self._clear_measure()
-        self.status.emit("Measure: click two points on the model" if on else self._facts() if self.asm else "")
+        self.status.emit("Measure: click two points on the model; points snap to corners near the cursor" if on else self._facts() if self.asm else "")
 
     def _measure_click(self, xy):
         import vtk, pyvista as pv
@@ -584,10 +845,11 @@ class Viewer3D(QWidget):
         if not cp.Pick(xy[0], xy[1], 0, self.plotter.renderer):
             return
         pt = np.array(cp.GetPickPosition())
+        pt, snapped = self._snap(cp, pt, xy)
         if len(self.measure_pts) >= 2:
             self._clear_measure()
         self.measure_pts.append(pt)
-        a = self.plotter.add_mesh(pv.Sphere(radius=self.span * 0.004, center=pt), color=theme.LIMIT, render=False, reset_camera=False, pickable=False)
+        a = self.plotter.add_mesh(pv.Sphere(radius=self.span * (0.006 if snapped else 0.004), center=pt), color=theme.LIMIT, render=False, reset_camera=False, pickable=False)
         self.measure_actors.append(a)
         if len(self.measure_pts) == 2:
             p0, p1 = self.measure_pts; d = np.linalg.norm(p1 - p0); dx, dy, dz = np.abs(p1 - p0)
@@ -595,8 +857,31 @@ class Viewer3D(QWidget):
             lb = self.plotter.add_point_labels([(p0 + p1) / 2], [f"{d:.3f} mm"], font_size=14, text_color="#111111",
                                                shape_color="#ffb020", shape_opacity=0.95, always_visible=True, render=False, reset_camera=False)
             self.measure_actors += [ln, lb]
-            self.status.emit(f"Distance {d:.3f} mm   ΔX {dx:.3f}   ΔY {dy:.3f}   ΔZ {dz:.3f}")
+            self.status.emit(f"Distance {d:.3f} mm   ΔX {dx:.3f}   ΔY {dy:.3f}   ΔZ {dz:.3f}   (third click starts again, Esc clears)")
+        else:
+            self.status.emit("Measure: first point set" + (" on a corner" if snapped else "") + ", click the second point")
         self._render()
+
+    def _snap(self, cp, pt, xy, px=10):
+        """Snap to the nearest corner of the face under the cursor when it is within `px` screen pixels."""
+        try:
+            ds, cid = cp.GetDataSet(), cp.GetCellId()
+            if ds is None or cid < 0:
+                return pt, False
+            cell = ds.GetCell(cid); ids = cell.GetPointIds()
+            a = cp.GetActor(); m = a.GetMatrix() if a is not None else None
+            ren = self.plotter.renderer; best, bd = None, px
+            for k in range(ids.GetNumberOfIds()):
+                q = list(ds.GetPoint(ids.GetId(k))) + [1.0]
+                if m is not None:
+                    q = [sum(m.GetElement(i, j) * q[j] for j in range(4)) for i in range(4)]
+                ren.SetWorldPoint(*q); ren.WorldToDisplay(); dx, dy, _ = ren.GetDisplayPoint()
+                d = math.hypot(dx - xy[0], dy - xy[1])
+                if d < bd:
+                    best, bd = np.array(q[:3]), d
+            return (best, True) if best is not None else (pt, False)
+        except Exception:
+            return pt, False
 
     def _clear_measure(self):
         for a in self.measure_actors:

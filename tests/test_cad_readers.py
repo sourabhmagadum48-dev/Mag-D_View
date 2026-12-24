@@ -133,3 +133,12 @@ def test_3mf_colours_names_and_inches(tmp_path):
     b = part.mesh.bounds
     assert abs(b[0] - 50.8) < 1e-6 and abs(b[1] - 76.2) < 1e-6      # moved 2 in, 1 in wide, in mm
     assert "inch" in a.notes[0]
+
+
+def test_finds_oda_in_versioned_folder(tmp_path, monkeypatch):
+    """0.6.0 looked only in ...\\ODA\\ODAFileConverter\\, but ODA installs into a folder with the version in its name."""
+    from magd_view.cad import draw2d
+    monkeypatch.setenv("ProgramFiles", str(tmp_path)); monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path / "x86"))
+    for v in ("ODAFileConverter 25.12.0", "ODAFileConverter 26.10.0", "ODAFileConverter 26.4.0"):
+        (tmp_path / "ODA" / v).mkdir(parents=True); (tmp_path / "ODA" / v / "ODAFileConverter.exe").write_text("")
+    assert draw2d.find_oda().endswith("ODAFileConverter 26.10.0" + __import__("os").sep + "ODAFileConverter.exe")

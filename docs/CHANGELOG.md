@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.1 (Dec 24, 2026)
+Fixes from running 0.6.0 on a real PC, a more realistic 3D look, and layout changes, all approved on Dec 24.
+- Fixed: DATA could not be clicked after going into CAD (entering CAD disabled the switch itself).
+- Fixed: MEASURE in 3D never took a point, and clicking a part showed nothing (the camera control
+  swallowed the mouse release). Points now snap to a corner within a few pixels; Esc clears;
+  a third click starts again; the status bar shows distance and dX, dY, dZ.
+- Fixed: a board, schematic, drawing or 3D model that finished loading in a tab you weren't
+  looking at was framed at zero size (blank canvas or model off-screen). It now frames itself when shown.
+- Fixed: See-through made the whole 3D view blank with the studio look on. Now the shadow and
+  ambient-occlusion passes pause while anything is see-through. With nothing selected,
+  See-through applies to the case (the biggest parts), so the board inside stays solid.
+- Fixed: DWG said the ODA File Converter wasn't installed when it was (ODA installs into a folder
+  with the version in its name). The newest installed version is found.
+- 3D look: studio light now overhead for Z-up models (it came from the side), the light map is no
+  longer drawn as the background (the grey bands), light seamless backdrop and floor, metal and
+  gold finishes on small parts, a sharper picture once the view stops moving.
+- Switching between Data and CAD asks first (Switch or Cancel, with a "Don't ask again" box).
+  Opening a CAD file still switches straight away.
+- Open files are listed down the left side (name, type and folder, with a scroll bar, CLOSE FILE,
+  CLOSE ALL) in place of the tabs along the top.
+- Theme switch (LIGHT | MEDIUM | DARK) at the top right in both sections; View > Theme and
+  Ctrl+Shift+T still work.
+- 3D: GO TO list of part groups (the file's own groups and kinds from part references, such as
+  Connectors, Chips, Relays, Capacitors), double-click a part to zoom to it, FULL SCREEN (Esc comes back),
+  ADD FILE to put a second 3D file or KiCad board in the same view (for example a board inside its
+  case). Files that share an origin line up; if they don't overlap at all, the new one is centred.
+- setup_windows.bat offers to start ODA's own installer for the free ODA File Converter (DWG).
+  It is not bundled (ODA doesn't allow it), and you accept ODA's terms yourself.
+  ODA allows non-members non-commercial use only.
+
 ## 0.6.0 (Dec 24, 2026)
 The CAD section, from the design and 3D look approved on Dec 24. One app, two sections.
 - DATA | CAD switch in the toolbar (Ctrl+1, Ctrl+2). CAD libraries load only when CAD is first

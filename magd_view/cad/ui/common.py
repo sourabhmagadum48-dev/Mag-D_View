@@ -6,8 +6,14 @@ from PySide6.QtWidgets import QToolButton, QHBoxLayout, QWidget, QLabel, QFrame,
 from ...ui import theme
 
 
-def studio_colours():
-    """Viewport background (bottom, top) and floor colour for the current Mag-D theme."""
+def studio_colours(backdrop=None):
+    """Viewport background (bottom, top) and floor colour. The default is a light photo studio in every
+    theme (like a product shot); backdrop "theme" follows the Mag-D theme instead."""
+    if backdrop is None:
+        from PySide6.QtCore import QSettings
+        backdrop = QSettings().value("cad/backdrop", "light") or "light"
+    if backdrop == "light":
+        return "#dededb", "#f6f6f4", "#ffffff"
     name = getattr(theme, "NAME", "dark")
     if name == "light":
         return "#dcdfe3", "#f6f7f9", "#e4e6ea"

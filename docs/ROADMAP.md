@@ -14,5 +14,6 @@ Ideas discussed, not started. Nothing here is committed to.
 - Live streaming (on hold; hook in `magd_view/live/base.py`).
 - CAD: images placed in KiCad schematics; knock-out text; Altium/Eagle board import;
   STEP AP242 PMI (dimensions shown in the model); bundling the ODA File Converter is not allowed,
-  so DWG keeps needing it installed.
+  so DWG keeps needing it installed (setup_windows.bat offers to start ODA's installer).
+- CAD: board inside its enclosure in one view; views named after part groups; double-click a part to zoom.
 - CAD: put a board inside its enclosure when both are opened (align by mounting holes).

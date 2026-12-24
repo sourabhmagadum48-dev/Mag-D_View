@@ -72,6 +72,59 @@ def test_switch_hides_data_and_comes_back(app, win):
     assert w.channels                          # data untouched
 
 
+def test_clicking_data_button_goes_back(app, win, monkeypatch):
+    """0.6.0 bug: entering CAD disabled the switch itself, so DATA couldn't be clicked."""
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QMessageBox
+    s = win.sections
+    asked = []
+    def yes(box):
+        asked.append(box.text()); return QMessageBox.Yes
+    monkeypatch.setattr(QMessageBox, "exec", yes)
+    for _ in range(3):
+        QTest.mouseClick(s.switch.buttons[1], Qt.LeftButton); pump(app)
+        assert s.mode == 1 and s.stack.currentWidget() is s.cad
+        assert s.switch.buttons[0].isEnabled() and s.switch.isEnabled()
+        QTest.mouseClick(s.switch.buttons[0], Qt.LeftButton); pump(app)
+        assert s.mode == 0 and s.stack.currentIndex() == 0
+    assert asked[:2] == ["Switch to the CAD section?", "Switch to the Data section?"]
+
+
+def test_cancel_keeps_section(app, win, monkeypatch):
+    """Switching asks first; Cancel leaves you where you were with the right button lit."""
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QMessageBox
+    s = win.sections
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: QMessageBox.Cancel)
+    QTest.mouseClick(s.switch.buttons[1], Qt.LeftButton); pump(app)
+    assert s.mode == 0 and s.switch.buttons[0].isChecked() and not s.switch.buttons[1].isChecked()
+    win.sections.show(1); pump(app)
+    QTest.mouseClick(s.switch.buttons[0], Qt.LeftButton); pump(app)
+    assert s.mode == 1 and s.switch.buttons[1].isChecked()
+
+
+def test_open_files_listed_at_side(app, win):
+    s = win.sections
+    s.show(1); pump(app)
+    cad = s.cad
+    assert cad.tabs.tabBar().isHidden()
+    for n in ("tiny.kicad_pcb", "tiny.kicad_sch"):
+        p = os.path.join(FIX, n)
+        if os.path.exists(p):
+            cad.open_path(p)
+    for _ in range(80):
+        pump(app)
+    assert cad.open_list.count() == cad.tabs.count()
+    assert cad.tabs.count() == 2
+    if cad.tabs.count() >= 2:
+        cad.open_list.setCurrentRow(0); pump(app)
+        assert cad.tabs.currentIndex() == 0
+        cad.close_tab(0); pump(app)
+        assert cad.open_list.count() == cad.tabs.count()
+
+
 def test_theme_follows_into_cad(app, win):
     from magd_view.ui import theme
     win.sections.show(1)
@@ -169,3 +222,92 @@ def test_3d_hover_finds_the_part(app, win, tmp_path):
     v._zoom(0.25); pump(app)
     idx2, _ = v._pick((2, 2))          # empty corner: nothing
     assert idx2 is None
+
+
+def test_measure_with_real_clicks(app, win, tmp_path):
+    """0.6.0 bug: the camera style swallowed VTK's button release, so MEASURE never got a point."""
+    import time, trimesh
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt, QPoint
+    p = tmp_path / "block.stl"
+    trimesh.creation.box(extents=(40, 30, 20)).export(p)
+    s = win.sections; s.show(1); pump(app)
+    s.cad.open_path(str(p))
+    t0 = time.time()
+    while time.time() - t0 < 60:
+        pump(app); v = s.cad.tabs.currentWidget()
+        if v is not None and getattr(getattr(v, "v3", None), "asm", None) is not None:
+            break
+    v3 = s.cad.tabs.currentWidget().v3
+    for _ in range(20): pump(app)
+    QTest.mouseClick(v3.b_measure, Qt.LeftButton); pump(app)
+    iw = v3.plotter.interactor; W, H = iw.width(), iw.height()
+    for fx, fy in ((0.47, 0.5), (0.53, 0.5)):
+        q = QPoint(int(W * fx), int(H * fy))
+        QTest.mousePress(iw, Qt.LeftButton, Qt.NoModifier, q); pump(app)
+        QTest.mouseRelease(iw, Qt.LeftButton, Qt.NoModifier, q); pump(app); pump(app)
+    assert len(v3.measure_pts) == 2
+
+
+def test_files_opened_in_background_are_framed(app, win):
+    """0.6.0 bug: a file that finished loading in a hidden tab was fitted at zero size and showed a blank canvas."""
+    import time
+    from magd_view.cad.ui.view2d import ZoomView
+    s = win.sections; s.show(1); pump(app)
+    for n in ("tiny.kicad_pcb", "tiny.kicad_sch"):
+        s.cad.open_path(os.path.join(FIX, n))
+    t0 = time.time()
+    while time.time() - t0 < 30: pump(app)
+    for i in range(s.cad.tabs.count()):
+        s.cad.open_list.setCurrentRow(i)
+        for _ in range(30): pump(app)
+        for v in s.cad.tabs.widget(i).findChildren(ZoomView):
+            if not v.isVisible() or v.scene().itemsBoundingRect().isEmpty():
+                continue
+            seen = v.mapToScene(v.viewport().rect()).boundingRect()
+            r = v.scene().itemsBoundingRect()
+            assert seen.intersects(r) and seen.width() < r.width() * 3, (i, seen, r)
+
+
+def test_theme_switch_on_toolbar_in_both_sections(app, win):
+    """He couldn't find the theme option: a LIGHT | MEDIUM | DARK switch now sits on the toolbar in Data and CAD."""
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt
+    from magd_view.ui import theme
+    s = win.sections
+    names = list(theme.THEMES)
+    for mode in (0, 1):
+        s.show(mode); pump(app)
+        assert s.theme_switch.isVisible() and s.theme_switch.isEnabled()
+        for i, n in enumerate(names):
+            QTest.mouseClick(s.theme_switch.buttons[i], Qt.LeftButton); pump(app)
+            assert theme.NAME == n
+        before = theme.NAME
+        win.activateWindow(); win.raise_(); pump(app)
+        QTest.keyClick(app.focusWidget() or win, Qt.Key_T, Qt.ControlModifier | Qt.ShiftModifier); pump(app)
+        assert theme.NAME != before and s.theme_switch.buttons[names.index(theme.NAME)].isChecked()
+        assert win.a_theme.isEnabled() and all(a.isEnabled() for a in win.a_themes.values())
+
+
+def test_add_file_goto_and_double_click(app, win, tmp_path):
+    """0.6.1: a second file joins the view; GO TO lists groups; double-click zooms to a part."""
+    import time, trimesh
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt, QPoint
+    a, b = tmp_path / "case.stl", tmp_path / "insert.stl"
+    trimesh.creation.box(extents=(80, 50, 4)).export(a)
+    trimesh.creation.box(extents=(20, 10, 6)).apply_translation((0, 0, 8)).export(b)
+    s = win.sections; s.show(1); pump(app)
+    s.cad.open_path(str(a))
+    t0 = time.time()
+    while time.time() - t0 < 60:
+        pump(app); v = s.cad.tabs.currentWidget()
+        if v is not None and getattr(getattr(v, "v3", None), "asm", None) is not None:
+            break
+    v3 = s.cad.tabs.currentWidget().v3
+    v3.add_file(str(b)); pump(app)
+    assert len(v3.asm.parts) == 2 and v3.c_goto.count() >= 3
+    d0 = v3.plotter.camera.distance
+    iw = v3.plotter.interactor
+    QTest.mouseDClick(iw, Qt.LeftButton, Qt.NoModifier, QPoint(iw.width() // 2, iw.height() // 2)); pump(app); pump(app)
+    assert v3.plotter.camera.distance < d0

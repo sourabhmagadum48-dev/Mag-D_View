@@ -1,4 +1,4 @@
-# Mag-D View 0.6.0: offline viewer for big test data and CAD files
+# Mag-D View 0.6.1: offline viewer for big test data and CAD files
 
 Part of the Mag-D tools. Earlier builds were called Mad G Viewer.
 0.3.0 brought the graphite look: black and dark gray, white HUD lines, logo G and icon 7,
@@ -12,7 +12,9 @@ theme, a plot-only view (F11, F2, Esc), a choice of overview channel, and fixes 
 bigger than 32 MB failing to open. 0.5.0 adds calculated channels: formulas
 (Calc > New calculated channel) and a Python script panel (F8). 0.5.1 adds a third look,
 Medium, between Light and Dark. 0.6.0 adds the CAD section: a DATA | CAD switch in the toolbar
-opens a view-only viewer for 3D models, 2D drawings, PCB boards and schematics.
+opens a view-only viewer for 3D models, 2D drawings, PCB boards and schematics. 0.6.1 fixes
+measure, see-through, the DATA button and blank tabs, adds a theme switch at the top right, a side
+list of open files, a check before switching sections, and a more realistic 3D look.
 
 A fast viewer for large test data files. It opens TDMS, CSV and HBM catman .bin files, keeps every
 channel in memory as 32-bit floats, and draws only the min and max of each pixel
@@ -80,18 +82,24 @@ py -3.12 -m venv .venv
   cursors are off), to CSV. Ctrl+P saves a PNG of the plots.
 - **Status bar:** samples in view, points drawn, values read and redraw time.
 
-## CAD section (0.6.0)
-Click **CAD** in the toolbar (Ctrl+2; **DATA** or Ctrl+1 goes back). The Data section stays as it
+## CAD section (0.6.0, 0.6.1)
+Click **CAD** in the toolbar (Ctrl+2; **DATA** or Ctrl+1 goes back). Mag-D View asks before it
+switches (tick "Don't ask again" to stop the question). The **THEME** switch at the top right
+(LIGHT, MEDIUM, DARK) works in both sections. The Data section stays as it
 was, with its file still open. The CAD libraries load the first time you open CAD, so the Data
 section starts as fast as before. Nothing in CAD edits, converts or uploads a file.
 
 - **Open:** CAD > Open CAD files (Ctrl+O while in CAD), CAD > Open folder (a Gerber set, or a
-  folder of CAD files), or drop files on the window. Each file gets a tab; the library on the
-  left keeps recent files by kind. Dropping a CAD file while in Data switches to CAD.
+  folder of CAD files), or drop files on the window. Open files are listed under OPEN FILES on the
+  left (scroll bar, CLOSE FILE, CLOSE ALL); the library below keeps recent files by kind. Dropping a CAD file while in Data switches to CAD.
 - **3D (STEP, IGES, BREP, STL, OBJ, PLY, 3MF, glTF/GLB, OFF, VTK, VRML, COLLADA):** studio
   light with soft shadows and ambient occlusion, the colours and part names from the file,
   parts tree with tick boxes, Explode, Lift selected (a lid), See-through, Section (X, Y or Z
-  with flip), preset views, Measure (two clicks), Picture (PNG). Point at a part for its name,
+  with flip), preset views, Measure (two clicks; points snap to corners; Esc clears), Picture (PNG).
+  See-through with nothing selected makes the case clear and keeps the parts inside solid.
+  GO TO frames a group of parts (Connectors, Chips, Relays and so on); double-click a part to zoom
+  to it; FULL SCREEN (Esc comes back); ADD FILE puts a second 3D file or KiCad board in the same
+  view, for example the board inside its enclosure (files that share an origin line up). Point at a part for its name,
   assembly path, colour and size; click it for everything the file says.
   When a file has no colours (STL, most OBJ) parts are drawn in neutral grey, and the notes
   under the details say so. STL, OBJ and PLY have no units: millimetres are assumed and said.

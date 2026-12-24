@@ -2,7 +2,8 @@
 import os
 from PySide6.QtCore import Qt, QSettings, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem, QLabel,
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import (QListWidget, QListWidgetItem, QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem, QLabel,
                                QFileDialog, QStackedWidget, QMessageBox, QFrame)
 
 from ...ui import theme
@@ -71,15 +72,28 @@ class CadSection(QWidget):
         lib = QWidget(); v = QVBoxLayout(lib); v.setContentsMargins(8, 8, 8, 8); v.setSpacing(6)
         v.addWidget(button_row(tool("OPEN FILES", "Open CAD files (Ctrl+O)", cb=self.open_files),
                                tool("FOLDER", "Open a folder: a Gerber set or a folder of CAD files", cb=self.open_folder), stretch=True))
-        v.addWidget(section_label("Library"))
+        self.open_label = section_label("Open files"); v.addWidget(self.open_label)
+        self.open_list = QListWidget(); self.open_list.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.open_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.open_list.setTextElideMode(Qt.ElideMiddle)
+        self.open_list.currentRowChanged.connect(lambda r: r >= 0 and self.tabs.setCurrentIndex(r))
+        self.open_list.setContextMenuPolicy(Qt.ActionsContextMenu)
+        self.open_list.setStyleSheet(f"QListWidget::item {{ border-bottom: 1px solid {theme.LINE}; }}"
+                                     f"QListWidget::item:selected {{ background: {theme.PANEL2}; border-left: 3px solid {theme.ACC}; }}")
+        a_close = QAction("Close", self.open_list); a_close.triggered.connect(lambda: self.close_tab()); self.open_list.addAction(a_close)
+        v.addWidget(self.open_list, 3)
+        self.b_close = tool("CLOSE FILE", "Close the selected file (Ctrl+W)", cb=lambda: self.close_tab())
+        self.b_close_all = tool("CLOSE ALL", "Close every open file", cb=self.close_all)
+        v.addWidget(button_row(self.b_close, self.b_close_all))
+        v.addWidget(section_label("Library (recent)"))
         self.tree = QTreeWidget(); self.tree.setHeaderHidden(True); self.tree.itemActivated.connect(self._tree_open)
-        self.tree.itemDoubleClicked.connect(self._tree_open); v.addWidget(self.tree, 1)
+        self.tree.itemDoubleClicked.connect(self._tree_open); v.addWidget(self.tree, 2)
         self.b_clear = tool("CLEAR LIST", "Forget the recent files (the files stay where they are)", cb=self.clear_recent)
         v.addWidget(button_row(self.b_clear))
         lib.setMinimumWidth(220); split.addWidget(lib)
         # tabs
         self.stack = QStackedWidget()
-        self.tabs = QTabWidget(); self.tabs.setTabsClosable(True); self.tabs.setDocumentMode(True); self.tabs.setMovable(True)
+        self.tabs = QTabWidget(); self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().hide()          # open files are listed at the side, with a scroll bar
         self.tabs.tabCloseRequested.connect(self.close_tab); self.tabs.currentChanged.connect(self._tab_changed)
         self.empty = self._empty_page()
         self.stack.addWidget(self.empty); self.stack.addWidget(self.tabs)
@@ -195,6 +209,12 @@ class CadSection(QWidget):
             self._say("Can't open this file", fmt); return
         name = os.path.basename(path.rstrip("/\\")) or path
         i = self.tabs.addTab(w, f"{name}  ·  {fmt}"); self.tabs.setTabToolTip(i, path)
+        it = QListWidgetItem(); it.setToolTip(path); self.open_list.insertItem(i, it)
+        lab = QLabel(f"<div style='font-weight:600'>{short(name, 34)}</div>"
+                     f"<div style='color:{theme.MUTE}; font-size:11px'>{fmt} · {short(os.path.dirname(path), 30)}</div>")
+        lab.setContentsMargins(8, 5, 8, 5); lab.setAttribute(Qt.WA_TransparentForMouseEvents)
+        it.setSizeHint(lab.sizeHint()); self.open_list.setItemWidget(it, lab)
+        self.open_label.setText(f"OPEN FILES ({self.open_list.count()})")
         self.tabs.setCurrentIndex(i); self.stack.setCurrentIndex(1)
         w.status.connect(lambda s, w=w: self._status_of(w, s))
         self._status_of(w, f"Opening {name} …")
@@ -224,6 +244,7 @@ class CadSection(QWidget):
             self.status.emit(s)
 
     def _tab_changed(self, i):
+        self.open_list.blockSignals(True); self.open_list.setCurrentRow(i); self.open_list.blockSignals(False)
         w = self.tabs.widget(i)
         if w is not None:
             self.status.emit(self._statuses.get(id(w), ""))
@@ -235,6 +256,8 @@ class CadSection(QWidget):
         w = self.tabs.widget(i)
         if w is None: return
         self.tabs.removeTab(i)
+        self.open_list.takeItem(i)
+        self.open_label.setText(f"OPEN FILES ({self.open_list.count()})" if self.open_list.count() else "OPEN FILES")
         if hasattr(w, "close_view"):
             try: w.close_view()
             except Exception: pass
