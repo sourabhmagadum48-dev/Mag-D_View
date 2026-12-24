@@ -2,12 +2,13 @@
 import math
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QWidget)
 
 from ..model.channel import samples_axis, x_text
 from .channel_panel import swatch
 
-COLS = ["Channel", "Unit", "At C1", "At C2", "C2 minus C1", "Min", "Max", "Mean"]
+COLS = ["Channel", "Unit", "At C1", "At C2", "C2 − C1", "Min", "Max", "Mean"]
 
 
 def fmt(v):
@@ -19,10 +20,23 @@ def fmt(v):
 class Readout(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setObjectName("readout")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 4, 6, 4)
-        self.head = QLabel("")
-        self.head.setObjectName("muted")
+        lay.setContentsMargins(12, 8, 12, 4)
+        lay.setSpacing(6)
+        cap = QLabel("CURSORS")
+        cap.setObjectName("hud")
+        self.c1chip, self.c2chip, self.dchip = QLabel(), QLabel(), QLabel()
+        self.head = QLabel("")               # samples between the cursors
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(cap)
+        row.addSpacing(6)
+        for w in (self.c1chip, self.c2chip, self.dchip, self.head):
+            w.setObjectName("chip")
+            row.addWidget(w)
+        row.addStretch(1)
         self.table = QTableWidget(0, len(COLS))
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.verticalHeader().hide()
@@ -30,7 +44,12 @@ class Readout(QWidget):
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        lay.addWidget(self.head)
+        self.table.setAlternatingRowColors(False)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().setDefaultSectionSize(26)
+        from .icons import num_font
+        self.table.setFont(num_font(13))
+        lay.addLayout(row)
         lay.addWidget(self.table)
         self.channels, self.c = [], (0.0, 0.0)
         self._t = QTimer(self, singleShot=True, interval=30, timeout=self.refresh)
@@ -53,11 +72,16 @@ class Readout(QWidget):
             for k, v in enumerate(vals):
                 it = QTableWidgetItem(v)
                 if k == 0:
-                    it.setIcon(swatch(ch.color))
+                    it.setIcon(swatch(ch.color, 12, 12))
                 else:
                     it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.table.setItem(r, k, it)
+        from . import theme
         sm = samples_axis(self.channels)
-        d = f"{c2 - c1:.0f} samples" if sm else f"{c2 - c1:.6f} s"
-        self.head.setText(f"C1 {x_text(c1, sm)}    C2 {x_text(c2, sm)}    C2 minus C1 {d}"
-                          + (f"    {n_between:,} samples between" if n_between else ""))
+        d = f"{c2 - c1:.0f} samples" if sm else f"{c2 - c1:.3f} s"
+        dot = "<span style='color:{}'>●</span> "
+        self.c1chip.setText(dot.format(theme.FLAME) + f"C1 {x_text(c1, sm) if sm else f'{c1:.3f} s'}")
+        self.c2chip.setText(dot.format(theme.ACC_SOFT) + f"C2 {x_text(c2, sm) if sm else f'{c2:.3f} s'}")
+        self.dchip.setText(f"Δ {d}")
+        self.head.setText(f"{n_between:,} samples between" if n_between else
+                          (f"C1 {x_text(c1, sm)}" if sm else "no samples between"))

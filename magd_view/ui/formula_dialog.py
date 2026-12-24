@@ -11,7 +11,7 @@ from ..view.decimate import decimate
 from . import theme
 from .plot_area import strip_units
 
-MONO = "Consolas,'DejaVu Sans Mono',monospace"
+MONO = "'JetBrains Mono',Consolas,'DejaVu Sans Mono',monospace"
 
 
 def _ref(c, chans):

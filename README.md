@@ -1,4 +1,4 @@
-# Mag-D View 0.6.2: offline viewer for big test data and CAD files
+# Mag-D View 0.7.0: offline viewer for big test data and CAD files
 
 Part of the Mag-D tools. Earlier builds were called Mad G Viewer.
 0.3.0 brought the graphite look: black and dark gray, white HUD lines, logo G and icon 7,
@@ -15,7 +15,8 @@ Medium, between Light and Dark. 0.6.0 adds the CAD section: a DATA | CAD switch 
 opens a view-only viewer for 3D models, 2D drawings, PCB boards and schematics. 0.6.1 fixes
 measure, see-through, the DATA button and blank tabs, adds a theme switch at the top right, a side
 list of open files, a check before switching sections, and a more realistic 3D look. 0.6.2 fixes a 3D lag, true
-colours for dark parts, metal pins on single parts, and puts a KiCad board into its case file.
+colours for dark parts, metal pins on single parts, and puts a KiCad board into its case file. 0.7.0 brings the
+Console look: Light, Slate and Dark, bundled fonts, an icon toolbar and a live readout strip above the plots.
 
 A fast viewer for large test data files. It opens TDMS, CSV and HBM catman .bin files, keeps every
 channel in memory as 32-bit floats, and draws only the min and max of each pixel
@@ -56,7 +57,7 @@ py -3.12 -m venv .venv
 - **Overview bar:** under the plots. Click to jump there, or drag the highlighted box.
   The dropdown at its left picks the channel it shows; right-click a channel in the list >
   Show in overview does the same. The choice stays while you tick or untick others.
-- **Light, medium or dark:** View > Theme > Light, Medium or Dark. Ctrl+Shift+T goes to the next
+- **Light, Slate or Dark:** the sun / half / moon switch at the right of the toolbar, or View > Theme > Light, Slate or Dark. Ctrl+Shift+T goes to the next
   one (light, medium, dark, light...). The app remembers it; dark is the default. Windows,
   dialogs, plots, the script panel and script plots all follow it. Stock trace colours follow the
   look; a colour you picked yourself stays. The colours are in `magd_view/ui/palettes.py`.
@@ -127,7 +128,7 @@ section starts as fast as before. Nothing in CAD edits, converts or uploads a fi
 - **Closed formats** (SolidWorks, CATIA, Creo, NX, Inventor, Parasolid, JT, Fusion, Altium,
   Allegro, Eagle, OrCAD, eDrawings) have no open reader. Opening one says which export to ask
   for (STEP, DXF/PDF or Gerber).
-- **Looks:** CAD follows View > Theme (Light, Medium, Dark), including the 3D studio backdrop.
+- **Looks:** CAD follows View > Theme (Light, Slate, Dark), including the 3D studio backdrop.
 
 ## Calculated channels (Calc menu)
 - **Formula channel:** Calc > New calculated channel (Ctrl+N, or the ƒ+ Calc button). Give it

@@ -1,7 +1,7 @@
 """Channel list: tick to show, click a colour to change it, right-click to move between strips."""
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (QColorDialog, QLabel, QLineEdit, QMenu, QTreeWidget,
+from PySide6.QtWidgets import (QColorDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 MAX_STRIPS = 8
@@ -9,8 +9,19 @@ COL_NAME, COL_COLOUR, COL_UNIT, COL_STRIP = range(4)
 
 
 def swatch(color, w=14, h=6):
-    pm = QPixmap(w, h)
-    pm.fill(QColor(color))
+    """The channel's colour as a round dot (0.7), centred in a w x h icon."""
+    from PySide6.QtGui import QPainter
+    dpr = 2
+    pm = QPixmap(w * dpr, h * dpr)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(color))
+    d = min(w, h, 10) * dpr
+    p.drawEllipse((w * dpr - d) // 2, (h * dpr - d) // 2, d, d)
+    p.end()
+    pm.setDevicePixelRatio(dpr)
     return QIcon(pm)
 
 
@@ -26,24 +37,40 @@ class ChannelPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 6, 6, 6)
-        self.title = QLabel("[ CHANNELS ]")
+        lay.setContentsMargins(12, 12, 12, 10)
+        lay.setSpacing(8)
+        self.card = FileCard()
+        self.title = QLabel("CHANNELS")
         self.title.setObjectName("hud")
+        self.count = QLabel("")
+        self.count.setObjectName("pill")
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 6, 0, 0)
+        head.addWidget(self.title)
+        head.addWidget(self.count)
+        head.addStretch(1)
         self.filter = QLineEdit(placeholderText="Filter channels")
+        self.filter.setClearButtonEnabled(True)
+        self._search = self.filter.addAction(QIcon(), QLineEdit.LeadingPosition)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Channel", "Colour", "Unit", "Strip"])
+        self.tree.setHeaderLabels(["Channel", "", "Unit", "Strip"])
         self.tree.setRootIsDecorated(True)
-        self.tree.setColumnWidth(COL_NAME, 132)
-        self.tree.setColumnWidth(COL_COLOUR, 44)
-        self.tree.setColumnWidth(COL_UNIT, 62)
-        self.tree.setColumnWidth(COL_STRIP, 34)
+        self.tree.setIndentation(14)
+        self.tree.setColumnWidth(COL_NAME, 138)
+        self.tree.setColumnWidth(COL_COLOUR, 26)
+        self.tree.setColumnWidth(COL_UNIT, 80)
+        self.tree.setColumnWidth(COL_STRIP, 50)
+        self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.tree.headerItem().setToolTip(COL_COLOUR, "Colour: click a dot to change it")
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
-        hint = QLabel("Tick to show. Click a colour to change it. View > Hide all channels unticks every channel. "
-                      "Right-click to change colour or move a channel to another strip.")
-        hint.setObjectName("muted")
+        hint = QLabel("Tick to show · click a dot for its colour · right-click to move strips · Ctrl+B hides this list")
+        hint.setObjectName("hint")
         hint.setWordWrap(True)
-        for w in (self.title, self.filter, self.tree, hint):
+        lay.addWidget(self.card)
+        lay.addLayout(head)
+        for w in (self.filter, self.tree, hint):
             lay.addWidget(w)
+        self.apply_theme()
         self.channels = []
         self.items = {}
         self._quiet = False
@@ -96,8 +123,16 @@ class ChannelPanel(QWidget):
             return f"{head}\nFormula: {c.formula}\nTime base: {tb.describe(c.calc.get('timebase'))}\n{rate}"
         return f"{head}\nMade by script {c.formula}\n{rate}\nRun the script again to bring it back next time."
 
+    def apply_theme(self):
+        from . import icons, theme
+        self._search.setIcon(icons.icon("search", theme.DISABLED))
+        self.card.apply_theme()
+
+    def set_file(self, path, chans):
+        self.card.set_file(path, chans)
+
     def _paint(self, it, c):
-        it.setIcon(COL_COLOUR, swatch(c.color, 28, 10))
+        it.setIcon(COL_COLOUR, swatch(c.color, 14, 14))
         it.setToolTip(COL_COLOUR, f"{c.color}: click to change the colour of {c.name}")
 
     def _item_clicked(self, item, col):
@@ -128,7 +163,8 @@ class ChannelPanel(QWidget):
 
     def _title(self):
         shown = sum(c.visible for c in self.channels)
-        self.title.setText(f"[ CHANNELS ]  {shown}/{len(self.channels)}")
+        self.count.setText(f"{shown} of {len(self.channels)}")
+        self.title.setText("CHANNELS")
 
     def _item_changed(self, item, col):
         if self._quiet or col != 0:
@@ -245,3 +281,51 @@ class ChannelPanel(QWidget):
             c.visible = True
         self.populate(self.channels)
         self.changed.emit()
+
+
+class FileCard(QWidget):
+    """The open file at the top of the channel list: name, kind, rate, length and time range."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("filecard")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(10, 8, 10, 8)
+        h.setSpacing(10)
+        self.ic = QLabel()
+        v = QVBoxLayout()
+        v.setSpacing(1)
+        self.name = QLabel("No file open")
+        self.name.setObjectName("fname")
+        self.meta = QLabel("Open a .tdms, .csv or catman .bin file")
+        self.meta.setObjectName("fmeta")
+        v.addWidget(self.name)
+        v.addWidget(self.meta)
+        h.addWidget(self.ic, 0, Qt.AlignTop)
+        h.addLayout(v, 1)
+        self.path = None
+
+    def apply_theme(self):
+        from . import icons, theme
+        self.ic.setPixmap(icons.pixmap("file-chart-line", theme.ACC, 18))
+
+    def set_file(self, path, chans):
+        import os
+        self.path = path
+        name = os.path.basename(path)
+        self.name.setText(name)
+        self.name.setToolTip(path)
+        kind = os.path.splitext(name)[1].lstrip(".").upper() or "File"
+        bits = [kind if kind != "BIN" else "catman"]
+        raw = [c for c in chans if not getattr(c, "calculated", False)] or chans
+        if raw:
+            dt = min(c.dt for c in raw if c.dt) if any(c.dt for c in raw) else 0
+            if dt:
+                r = 1 / dt
+                bits.append(f"{r / 1000:g} kS/s" if r >= 1000 else f"{r:g} S/s")
+            t0 = min(c.t0 for c in raw)
+            t1 = max(c.t_end for c in raw)
+            bits.append(f"{t1 - t0:.3f} s")
+            bits.append(f"{t0:.3f} to {t1:.3f} s".replace("-", "−"))
+        self.meta.setText(" · ".join(bits))

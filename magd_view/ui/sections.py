@@ -48,7 +48,7 @@ class Sections:
         from ..cad.ui.common import segmented
         tb = self.mw.toolbar
         acts = tb.actions()
-        self.switch = segmented(["DATA", "CAD"], self.ask_show)
+        self.switch = segmented(["Data", "CAD"], self.ask_show, icons=["chart-line", "box"])
         self.switch.setObjectName("sectionSwitch")
         for b in self.switch.buttons:
             b.setMinimumWidth(58)
@@ -57,22 +57,25 @@ class Sections:
         first = acts[1] if len(acts) > 1 else None
         self.switch_action = tb.insertWidget(first, self.switch) if first else tb.addWidget(self.switch)
         sep = tb.insertSeparator(first) if first else None
-        self.data_tb = [a for a in tb.actions() if a not in (acts[0], self.switch_action, sep)]
+        self.data_tb = [a for a in tb.actions() if a not in (acts[0], self.switch_action, sep, getattr(self.mw, "a_hint", None))]
+        # the theme switch and help, added below, stay in both sections
         self.a_data = QAction("Data section", self.mw); self.a_data.setShortcut(QKeySequence("Ctrl+1"))
         self.a_cad = QAction("CAD section", self.mw); self.a_cad.setShortcut(QKeySequence("Ctrl+2"))
         self.a_data.triggered.connect(lambda: self.ask_show(DATA)); self.a_cad.triggered.connect(lambda: self.ask_show(CAD))
         self.mw.addAction(self.a_data); self.mw.addAction(self.a_cad)
-        # Theme switch at the top right, beside the menus, shown in both sections (0.6.0 had it only under
-        # View > Theme). The menu bar's corner never overflows, unlike a crowded toolbar.
+        # Theme switch (sun, half, moon) and help at the right end of the toolbar, in both sections.
         names = list(theme.THEMES)
-        self.theme_switch = segmented([theme.LABELS[n].replace("&", "").upper() for n in names],
-                                      lambda i: self.mw.set_theme(names[i]), names.index(theme.NAME) if theme.NAME in names else 0)
-        self.theme_switch.setObjectName("themeSwitch")
+        self.theme_switch = segmented(["", "", ""], lambda i: self.mw.set_theme(names[i]),
+                                      names.index(theme.NAME) if theme.NAME in names else 2,
+                                      icons=["sun", "sun-moon", "moon"])
+        self.theme_switch.setObjectName("seg"); self.theme_switch.setProperty("icons", True)
         for b, n in zip(self.theme_switch.buttons, names):
-            b.setToolTip(f"{theme.LABELS[n].replace('&', '')} theme for the whole app (Ctrl+Shift+T steps through them)")
-        self._theme_corner = corner = QWidget(self.mw.menuBar()); ch = QHBoxLayout(corner); ch.setContentsMargins(0, 2, 8, 2); ch.setSpacing(6)
-        lab = QLabel("THEME"); lab.setObjectName("hud"); ch.addWidget(lab); ch.addWidget(self.theme_switch)
-        self.mw.menuBar().setCornerWidget(corner, Qt.TopRightCorner)
+            b.setToolTip(f"{theme.LABELS[n]} look for the whole app (Ctrl+Shift+T steps through Light, Slate and Dark)")
+        tb.addSeparator().setVisible(True)
+        self.theme_action = tb.addWidget(self.theme_switch)
+        from ..cad.ui.common import tool
+        self.help_btn = tool("", f"About {self.mw.windowTitle()}", icon="circle-help", cb=self.mw.about)
+        self.help_action = tb.addWidget(self.help_btn)
 
     def _cad_menu(self):
         mb = self.mw.menuBar()
@@ -110,6 +113,8 @@ class Sections:
             names = list(theme.THEMES)
             if theme.NAME in names:
                 self.theme_switch.buttons[names.index(theme.NAME)].setChecked(True)
+            from ..cad.ui.common import retint_icons
+            retint_icons()
             if self.cad is not None:
                 self.cad.refresh_theme()
         mw.set_theme = themed
@@ -205,6 +210,17 @@ class Sections:
         else:
             self.stack.setCurrentIndex(DATA)
             self._leave_cad()
+        self._hint_text()
+
+    def _hint_text(self):
+        h = getattr(self.mw, "_hint_w", None)
+        if h is None:
+            return
+        if self.mode == CAD:
+            h.setText("Drag orbit · Right-drag pan · Wheel zoom · Double-click a part to frame it")
+        else:
+            h.setText("Drag zoom · Shift+drag pan · Ctrl+wheel Y · Right-click menu")
+        self.mw._fit_toolbar()
 
     def _data_menus(self):
         keep = {"View", "Help", "CAD"}

@@ -70,9 +70,30 @@ def _alive(o):
         return False
 
 
-def tool(text, tip="", checkable=False, checked=False, cb=None):
+# 0.7: buttons get an icon; the ones whose meaning the icon carries show the icon alone (the words stay
+# in the tooltip), and long labels are shortened so they never show cut off.
+ICON_FOR = {"FIT": "scan", "+": "plus", "−": "minus", "PICTURE": "camera", "FULL SCREEN": "fullscreen",
+            "RESET": "rotate-ccw", "MEASURE": "ruler", "ADD FILE": "file-plus", "OPEN FILES": "folder-open",
+            "FOLDER": "folder", "CLOSE FILE": "x", "CLOSE ALL": "x", "CLEAR LIST": "rotate-ccw",
+            "STUDIO": "sparkles", "FLOOR": "square", "WHITE PAPER": "file", "FIT PAGE": "scan", "FIT WIDTH": "maximize-2"}
+ICON_ONLY = {"FIT", "+", "−", "PICTURE", "FULL SCREEN", "RESET"}
+SHORT = {"OPEN FILES": "OPEN", "CLOSE FILE": "CLOSE", "CLEAR LIST": "CLEAR"}
+
+
+def tool(text, tip="", checkable=False, checked=False, cb=None, icon=None):
+    """A button: outlined, text in the caption font (0.7). With `icon` (a Lucide name) the icon shows
+    beside the text, or alone when text is empty."""
+    if icon is None and text in ICON_FOR:
+        icon = ICON_FOR[text]
+        tip = tip or text.capitalize()
+        text = "" if text in ICON_ONLY else SHORT.get(text, text)
     b = QToolButton(); b.setText(text); b.setToolTip(tip or text); b.setCheckable(checkable); b.setChecked(checked)
     b.setFocusPolicy(Qt.NoFocus)
+    if text:
+        b.setObjectName("text")
+    if icon:
+        set_icon(b, icon)
+        b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if text else Qt.ToolButtonIconOnly)
     if cb:
         (b.toggled if checkable else b.clicked).connect(cb)
     return b
@@ -82,7 +103,7 @@ def button_row(*widgets, stretch=True):
     w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(6, 4, 6, 4); h.setSpacing(4)
     for x in widgets:
         if x is None:
-            sep = QFrame(); sep.setFrameShape(QFrame.VLine); sep.setFixedWidth(10); sep.setStyleSheet(f"color:{theme.LINE};")
+            sep = QFrame(); sep.setFrameShape(QFrame.VLine); sep.setFixedWidth(9); sep.setStyleSheet(f"color:{theme.LINE}; background:transparent;")
             h.addWidget(sep)
         elif x == "stretch":
             h.addStretch(1)
@@ -93,13 +114,41 @@ def button_row(*widgets, stretch=True):
     return w
 
 
-def segmented(names, on_pick, current=0):
-    """Mutually exclusive buttons, e.g. 2D | 3D | Schematic."""
-    w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(2)
+_iconed = []    # buttons with a Lucide icon, re-tinted when the look changes
+
+
+def set_icon(b, name):
+    from ...ui import icons
+    b._icon_name = name
+    b.setIcon(icons.icon(name))
+    b.setIconSize(__import__("PySide6.QtCore", fromlist=["QSize"]).QSize(16, 16))
+    _iconed.append(b)
+
+
+def retint_icons():
+    """Called when the look changes: every button made with an icon gets it in the new colours."""
+    import shiboken6
+    from ...ui import icons
+    alive = []
+    for b in _iconed:
+        if shiboken6.isValid(b):
+            b.setIcon(icons.icon(b._icon_name))
+            alive.append(b)
+    _iconed[:] = alive
+
+
+def segmented(names, on_pick, current=0, icons=None):
+    """Mutually exclusive buttons, e.g. 2D | 3D | Schematic. `icons`: Lucide names, one per button."""
+    w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(2, 2, 2, 2); h.setSpacing(2)
+    w.setObjectName("seg"); w.setAttribute(Qt.WA_StyledBackground, True)
+    if icons and not any(names):
+        w.setProperty("icons", True)
     grp = QButtonGroup(w); grp.setExclusive(True)
     btns = []
     for i, n in enumerate(names):
-        b = tool(n, checkable=True, checked=(i == current)); grp.addButton(b, i); h.addWidget(b); btns.append(b)
+        b = tool(n, checkable=True, checked=(i == current), icon=icons[i] if icons else None)
+        b.setObjectName("")
+        grp.addButton(b, i); h.addWidget(b); btns.append(b)
     grp.idClicked.connect(on_pick)
     w.buttons = btns; w.group = grp
     return w

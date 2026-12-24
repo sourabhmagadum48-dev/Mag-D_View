@@ -2,10 +2,11 @@
 import os
 import re
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow, QMenu, QMessageBox,
-                               QProgressDialog, QSizePolicy, QSplitter, QWidget, QWidgetAction)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox,
+                               QProgressDialog, QSizePolicy, QSplitter, QToolButton, QVBoxLayout, QWidget,
+                               QWidgetAction)
 
 from .. import APP_NAME, __version__
 from ..io.base import Cancelled, reader_for
@@ -23,6 +24,7 @@ from .script_panel import ScriptPanel
 from .open_dialog import OpenDialog
 from .plot_area import PlotArea
 from .readout import Readout
+from .telemetry import Telemetry
 from .sysinfo import gb, total_ram
 
 FILE_FILTER = ("Test data (*.tdms *.csv *.txt *.bin);;TDMS (*.tdms);;CSV (*.csv *.txt);;"
@@ -80,8 +82,16 @@ class MainWindow(QMainWindow):
         self.panel = ChannelPanel()
         self.plot = PlotArea()
         self.readout = Readout()
+        self.tele = Telemetry()
+        plotbox = QWidget()
+        pv = QVBoxLayout(plotbox)
+        pv.setContentsMargins(0, 0, 0, 0)
+        pv.setSpacing(0)
+        pv.addWidget(self.tele)
+        pv.addWidget(self.plot, 1)
+        self.plotbox = plotbox
         right = QSplitter(Qt.Vertical)
-        right.addWidget(self.plot)
+        right.addWidget(plotbox)
         right.addWidget(self.readout)
         right.setSizes([680, 170])
         self.right = right
@@ -89,7 +99,7 @@ class MainWindow(QMainWindow):
         split = QSplitter(Qt.Horizontal)
         split.addWidget(self.panel)
         split.addWidget(right)
-        split.setSizes([290, 1150])
+        split.setSizes([340, 1100])
         split.setStretchFactor(1, 1)
         self.setCentralWidget(split)
         self._actions()
@@ -113,6 +123,8 @@ class MainWindow(QMainWindow):
         self._make_hint()
         self.plot.viewChanged.connect(self._view_changed)
         self.plot.cursorsChanged.connect(lambda a, b: self.readout.update_values(self.channels, a, b))
+        self.plot.cursorsChanged.connect(lambda a, b: self.tele.update_values(self.channels, a))
+        self.panel.changed.connect(lambda: self.tele.update_values(self.channels, self.plot.cur[0]))
         self.plot.contextRequested.connect(self.plot_menu)
         theme.dark_title_bar(self)
         from .sections import install as _sections
@@ -174,13 +186,13 @@ class MainWindow(QMainWindow):
         # theme and layout
         self.theme_group = QActionGroup(self)
         self.a_themes = {}
-        for name in theme.THEMES:          # Light, Medium, Dark
+        for name in theme.THEMES:          # Light, Slate, Dark
             a = A(theme.LABELS[name], lambda _=False, n=name: self.set_theme(n), checkable=True)
             self.theme_group.addAction(a)
             self.a_themes[name] = a
         self.a_light, self.a_medium, self.a_dark = (self.a_themes[n] for n in ("light", "medium", "dark"))
         self.a_themes[theme.NAME].setChecked(True)
-        self.a_theme = A("Next theme (light, medium, dark)", self.toggle_theme, "Ctrl+Shift+T")
+        self.a_theme = A("Next theme (Light, Slate, Dark)", self.toggle_theme, "Ctrl+Shift+T")
         self.a_chlist = A("Channel list", self.set_channel_list, "Ctrl+B", checkable=True)
         self.a_chlist.setChecked(True)
         self.a_plotonly = A("Plot only (full screen)", self.set_plot_only, "F11", checkable=True)
@@ -226,22 +238,91 @@ class MainWindow(QMainWindow):
         mb.addMenu("Live").addAction(self.a_live)
         mb.addMenu("Help").addAction(self.a_about)
         tb = self.addToolBar("Main")
+        tb.setObjectName("main")
         tb.setMovable(False)
+        tb.setIconSize(QSize(16, 16))
+        tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.toolbar = tb
-        from .brand import logo_pixmap
-        lg = QLabel()
-        lg.setPixmap(logo_pixmap(96))
-        lg.setStyleSheet("padding:0 10px 0 4px; background:transparent;")
-        tb.addWidget(lg)
-        for a in (self.a_open, self.a_fit, self.a_back, self.a_cur, self.a_csv, self.a_fnew, self.a_script):
-            tb.addAction(a)
+        tb.addWidget(self._brand())
+        self._icons = []           # (action or button, icon name, primary?) re-tinted when the look changes
+        self.b_open = QToolButton()
+        self.b_open.setObjectName("primary")
+        self.b_open.setDefaultAction(self.a_open)
+        self.b_open.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.a_open.setIconText("Open")
+        self.a_open.setToolTip("Open a .tdms, .csv or catman .bin file (Ctrl+O)")
+        self._icons.append((self.b_open, "folder-open", True))
+        tb.addWidget(self.b_open)
+        groups = ((self.a_csv, "file-down"), (self.a_png, "image")), \
+                 ((self.a_fit, "scan"), (self.a_back, "undo-2"), (self.a_range, "brackets")), \
+                 ((self.a_cur, "crosshair"), (self.a_samples, "table"), (self.a_stats, "sigma")), \
+                 ((self.a_fnew, "square-function"), (self.a_script, "terminal")), \
+                 ((self.a_grid, "grid-3x3"), (self.a_dots, "circle-dot"), (self.a_chlist, "panel-left"),
+                  (self.a_plotonly, "fullscreen"))
+        for k, grp in enumerate(groups):
+            if k:
+                tb.addSeparator()
+            for a, name in grp:
+                self._icons.append((a, name, False))
+                if not a.toolTip() or a.toolTip() == a.text().replace("&", ""):
+                    key = a.shortcut().toString()
+                    a.setToolTip(a.text().replace("…", "") + (f" ({key})" if key else ""))
+                tb.addAction(a)
+        self._tint_icons()
         sp = QWidget()
         sp.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        sp.setStyleSheet("background:transparent;")
         tb.addWidget(sp)
-        hint = QLabel("Drag: zoom   Shift+drag: pan   Wheel: zoom time   Ctrl+wheel: zoom Y   "
-                      "Double-click: fit   Right-click: menu")
-        hint.setObjectName("muted")
-        tb.addWidget(hint)
+        hint = QLabel("Drag zoom · Shift+drag pan · Ctrl+wheel Y · Right-click menu")
+        hint.setObjectName("hint")
+        hint.setToolTip("Drag: zoom   Shift+drag: pan   Wheel: zoom time   Ctrl+wheel: zoom Y   "
+                        "Double-click: fit   Right-click: menu")
+        self.a_hint = tb.addWidget(hint)
+        self._hint_w = hint
+
+    def _fit_toolbar(self):
+        """Hide the mouse hint when the toolbar would otherwise push buttons into its overflow menu."""
+        tb = getattr(self, "toolbar", None)
+        if tb is None or not hasattr(self, "a_hint"):
+            return
+        need = 24
+        for a in tb.actions():
+            if a is self.a_hint or not a.isVisible():
+                continue
+            w = tb.widgetForAction(a)
+            need += (w.sizeHint().width() if w is not None else 12) + tb.layout().spacing()
+        want = need + self._hint_w.sizeHint().width()
+        on = want <= tb.width()
+        if on != self.a_hint.isVisible():
+            self.a_hint.setVisible(on)
+
+    def _brand(self):
+        """Mag-D View mark and name at the left of the toolbar."""
+        from .brand import icon_pixmap
+        w = QWidget()
+        w.setStyleSheet("background:transparent;")
+        h = QHBoxLayout(w)
+        h.setContentsMargins(2, 0, 10, 0)
+        h.setSpacing(7)
+        mark = QLabel()
+        pm = icon_pixmap(56)
+        pm.setDevicePixelRatio(2.0)
+        mark.setPixmap(pm)
+        a, b = QLabel("Mag-D"), QLabel("View")
+        a.setObjectName("appname")
+        b.setObjectName("appname2")
+        for x in (mark, a, b):
+            h.addWidget(x)
+        h.setSpacing(4)
+        return w
+
+    def _tint_icons(self):
+        from . import icons
+        for obj, name, primary in self._icons:
+            if primary:
+                obj.setIcon(icons.icon(name, theme.ACC_TEXT, theme.ACC_TEXT, theme.ACC_TEXT))
+            else:
+                obj.setIcon(icons.icon(name))
 
     # ----- theme
     def set_theme(self, name):
@@ -256,7 +337,10 @@ class MainWindow(QMainWindow):
                 if k is not None:
                     c.color = theme.TRACE_COLORS[k]
             self.panel.populate(self.channels)
+            self.panel.apply_theme()
             self.plot.apply_theme()
+            self._tint_icons()
+            self.tele.apply_theme()
             self.readout.update_values(self.channels, *self.plot.cur)
             self._style_hint()
             theme.dark_title_bar(self)
@@ -276,8 +360,8 @@ class MainWindow(QMainWindow):
         self.hint.hide()
 
     def _style_hint(self):
-        self.hint.setStyleSheet(f"background:{theme.PANEL2}; color:{theme.ACC}; border:1px solid {theme.LINE};"
-                                "padding:4px 10px; font-family:Consolas,'DejaVu Sans Mono',monospace;")
+        self.hint.setStyleSheet(f"background:{theme.PANEL2}; color:{theme.ACC}; border:1px solid {theme.LINE2};"
+                                f"padding:4px 10px; font-family:{theme.MONO}; font-size:12px; letter-spacing:1px;")
         self.hint.adjustSize()
 
     def _place_overlays(self):
@@ -289,6 +373,7 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         self._place_overlays()
+        self._fit_toolbar()
 
     def set_channel_list(self, on):
         if self._peek:
@@ -335,7 +420,7 @@ class MainWindow(QMainWindow):
         self._peek = True
         self.panel.setParent(self.plot)
         self.panel.setAttribute(Qt.WA_StyledBackground, True)
-        self.panel.setStyleSheet(f"ChannelPanel {{ background:{theme.PANEL}; border-right:1px solid {theme.ACC}; }}")
+        self.panel.setStyleSheet(f"ChannelPanel {{ background:{theme.PANEL}; border-right:1px solid {theme.LINE2}; }}")
         self._place_overlays()
         self.panel.show()
         self.panel.raise_()
@@ -367,8 +452,12 @@ class MainWindow(QMainWindow):
 
     def _status(self):
         self.s = [QLabel() for _ in range(5)]
-        for lab in self.s:
-            self.statusBar().addWidget(lab)
+        for k, lab in enumerate(self.s):
+            if k == 4:
+                lab.setObjectName("strong")
+                self.statusBar().addPermanentWidget(lab)
+            else:
+                self.statusBar().addWidget(lab)
         self.s[0].setText("Open a .tdms, .csv or catman .bin file, or drop one on the window.")
 
     def _view_changed(self, d):
@@ -475,6 +564,8 @@ class MainWindow(QMainWindow):
         self.panel.populate(chans)
         self.plot.set_channels(chans)
         self.readout.update_values(chans, *self.plot.cur)
+        self.tele.update_values(chans, self.plot.cur[0])
+        self.panel.set_file(path, chans)
         self.setWindowTitle(f"{APP_NAME} · {os.path.basename(path)}")
         mem = sum(c.nbytes for c in chans)
         notes = {getattr(c, "note", "") for c in chans} - {""}
@@ -784,7 +875,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _header(menu, text):
         lab = QLabel(text)
-        lab.setStyleSheet(f"color:{theme.MUTE}; font-family:Consolas,'DejaVu Sans Mono',monospace;"
+        lab.setStyleSheet(f"color:{theme.MUTE}; font-family:{theme.MONO};"
                           "font-size:8pt; letter-spacing:2px; padding:5px 10px 2px 10px; background:transparent;")
         wa = QWidgetAction(menu)
         wa.setDefaultWidget(lab)

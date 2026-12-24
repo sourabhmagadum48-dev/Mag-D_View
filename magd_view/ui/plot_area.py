@@ -102,10 +102,15 @@ def strip_units(chans):
     return ", ".join(seen)
 
 
+def _tick_font(px=11):
+    from .icons import num_font
+    return num_font(px)
+
+
 class Overview(pg.PlotWidget):
     """The whole record in a thin bar under the strips. A dropdown on its left picks the channel."""
     sigJump = Signal(float)
-    PICK_W = 196   # width kept free on the left for the dropdown
+    PICK_W = 236   # width kept free on the left for the dropdown
 
     def __init__(self):
         super().__init__()
@@ -130,13 +135,15 @@ class Overview(pg.PlotWidget):
 
     def apply_theme(self):
         self.setBackground(theme.BG)
-        self.curve.setPen(pg.mkPen(theme.ACC + "cc"))
-        self.region.setBrush(pg.mkBrush(theme.ACC + "22"))
-        self.region.setHoverBrush(pg.mkBrush(theme.ACC + "40"))
+        self.curve.setPen(pg.mkPen(theme.MUTE, width=1))
+        self.region.setBrush(pg.mkBrush(theme.ACC + "1c"))
+        self.region.setHoverBrush(pg.mkBrush(theme.ACC + "33"))
         for ln in self.region.lines:
-            ln.setPen(pg.mkPen(theme.ACC_SOFT))
-        self.cap.setStyleSheet(f"background:transparent; color:{theme.MUTE}; font-size:8pt; "
-                               "letter-spacing:2px; font-family:Consolas,'DejaVu Sans Mono',monospace;")
+            ln.setPen(pg.mkPen(theme.ACC, width=1.5))
+            ln.setHoverPen(pg.mkPen(theme.ACC, width=3))
+        self.cap.setStyleSheet(f"background:transparent; color:{theme.DISABLED}; font-size:10px; "
+                               f"letter-spacing:2px; font-family:{theme.MONO};")
+        self.cap.adjustSize()
 
     def set_channel(self, ch, ta, tb):
         self.ch = ch
@@ -168,8 +175,8 @@ class PlotArea(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self.glw = pg.GraphicsLayoutWidget()
-        self.glw.ci.layout.setSpacing(0)
-        self.glw.ci.setContentsMargins(0, 4, 6, 0)
+        self.glw.ci.layout.setSpacing(6)
+        self.glw.ci.setContentsMargins(4, 10, 14, 4)
         self.ov = Overview()
         lay.addWidget(self.glw, 1)
         lay.addWidget(self.ov)
@@ -248,8 +255,15 @@ class PlotArea(QWidget):
             plot = self.glw.addPlot(row=r, col=0, viewBox=vb)
             plot.hideButtons()
             plot.setMenuEnabled(False)
-            plot.showGrid(x=self.grid_on, y=self.grid_on, alpha=0.18)
+            plot.showGrid(x=self.grid_on, y=self.grid_on, alpha=0.10 if theme.DARK_FRAME else 0.08)
             plot.getAxis("left").setWidth(74)
+            vb.setBorder(pg.mkPen(theme.LINE2 if theme.DARK_FRAME else theme.LINE, width=1))
+            for ax in ("left", "bottom"):
+                a = plot.getAxis(ax)
+                a.setPen(pg.mkPen(theme.LINE2))
+                a.setTextPen(pg.mkPen(theme.AXIS))
+                a.setTickFont(_tick_font())
+                a.label.setFont(_tick_font(12))
             if r < len(ids) - 1:
                 plot.getAxis("bottom").setStyle(showValues=False)
                 plot.getAxis("bottom").setHeight(4)
@@ -270,7 +284,7 @@ class PlotArea(QWidget):
                                      pen=pg.mkPen(col, style=Qt.DashLine),
                                      hoverPen=pg.mkPen(col, width=2),
                                      label=f"C{k + 1}" if r == 0 else None,
-                                     labelOpts={"position": 0.93, "color": theme.NAVY,
+                                     labelOpts={"position": 0.93, "color": theme.BG,
                                                 "fill": col, "movable": False})
                 ln.setBounds([self.t_min, self.t_max])
                 ln.setVisible(self.cur_on)
@@ -656,7 +670,7 @@ class PlotArea(QWidget):
         for c, tc, val in vals:
             rows.append(f"<span style='color:{c.color}'>■</span> {c.name}  <b>{val:.6g}</b> {c.unit}")
             spots.append({"pos": (tc, val), "brush": pg.mkBrush(c.color)})
-        box.setHtml(f"<div style='font-family:Consolas,monospace; font-size:9pt; color:{theme.TEXT}'>"
+        box.setHtml(f"<div style='font-family:'JetBrains Mono',Consolas,monospace; font-size:9pt; color:{theme.TEXT}'>"
                     + "<br>".join(rows) + "</div>")
         dots.setData(spots)
         a, b = self.view_range()

@@ -209,7 +209,7 @@ def test_all_shown_on_open_hide_all_then_tick(app):
     w.a_hideall.trigger()
     pump(app)
     assert not any(c.visible for c in w.channels) and w.plot.strips == []
-    assert w.panel.title.text().endswith("0/4")
+    assert w.panel.count.text() == "0 of 4"
     w.panel.items[w.channels[1].key].setCheckState(0, Qt.Checked)   # tick just Thrust
     pump(app)
     assert len(w.plot.strips) == 1 and [c.name for c in w.plot.strips[0].chans] == ["Thrust"]

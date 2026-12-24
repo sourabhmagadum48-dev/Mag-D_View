@@ -17,6 +17,7 @@ echo Building %EXE%.exe, this takes a few minutes...
   --name "%EXE%" --icon "%~dp0assets\magd-view.ico" --paths "%~dp0." ^
   --distpath dist --workpath build ^
   --add-data "%~dp0magd_view\calc\examples;magd_view\calc\examples" ^
+  --add-data "%~dp0magd_view\ui\res;magd_view\ui\res" ^
   --collect-all vtkmodules --collect-all pyvista --collect-submodules pyvistaqt ^
   --collect-all OCP --collect-data gerbonara --collect-data ezdxf --collect-data trimesh ^
   --hidden-import magd_view.cad.ui.section ^

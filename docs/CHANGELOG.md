@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.0 (Dec 24, 2026)
+The Console look, designed, compared with two other directions and approved on Dec 24. Look only:
+every 0.6.2 feature and fix is kept.
+- Three looks, Light, Slate and Dark (Dark is the default). Medium is now Slate: a blue-grey frame
+  around a dark plot area, in place of one flat mid-grey. Settings saved by 0.6 still pick the same look.
+- Colour is kept for signals: the frame is quiet grey, teal marks only what is selected or active,
+  orange-red is cursor C1, amber limits, green OK. No trace is red.
+- Fonts bundled with the app (SIL Open Font License): Inter for words, JetBrains Mono for captions,
+  numbers and switches. Tables and axes use equal-width figures, so columns of numbers line up.
+- Toolbar: Lucide line icons (ISC licence) with tooltips in place of text buttons, grouped as file,
+  zoom, cursors and tables, calculations, and view. Open is the one filled button. Data | CAD switch
+  with icons. Light / Slate / Dark switch and Help at the right end, in both sections; the mouse hint
+  sits beside them and hides itself when the window is narrow.
+- New live readout strip above the plots: the time at C1 and the value at C1 of up to five shown
+  channels (the first of each strip first) in large figures, plus the sample rate. It stays in plot only (F11).
+- Channel list: a card for the open file (name, kind, rate, length, time range), a CHANNELS caption with
+  a count, a search icon in the filter, round colour dots, a shorter hint.
+- Cursor table: C1, C2, time between and samples between as chips above the table; rows with hairlines.
+- Plots: each strip in a hairline frame with a small gap between strips; quieter grid; axis numbers in
+  equal-width figures; the overview curve in grey with a teal window.
+- CAD section: same colours, fonts and outlined buttons; icon buttons for fit, zoom, picture, reset and
+  full screen; short labels (OPEN, FOLDER, CLOSE, CLOSE ALL, CLEAR) that no longer show cut off.
+- build_exe.bat packs the fonts and icons (magd_view/ui/res) into the .exe.
+
 ## 0.6.2 (Dec 24, 2026)
 Fixes from running 0.6.1 on MadG, and checks against 17 free KiCad part models (D-subs, headers, IDC,
 Molex KK, terminal blocks, SOIC, LQFP, DIP, relay, crystal, capacitors, USB-C, RJ45, push button), the

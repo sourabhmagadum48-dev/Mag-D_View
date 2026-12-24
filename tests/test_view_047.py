@@ -32,7 +32,7 @@ def test_theme_switch(app, win):
     from magd_view.ui import theme
     view = win.menuBar().actions()[2].menu()
     sub = {a.text(): a.menu() for a in view.actions() if a.menu()}["Theme"]
-    assert texts(sub)[:3] == ["Light", "Medium", "Dark"] and win.a_dark.isChecked()
+    assert texts(sub)[:3] == ["Light", "Slate", "Dark"] and win.a_dark.isChecked()   # 0.7: Medium shows as Slate
     assert win.a_theme.shortcut().toString() == "Ctrl+Shift+T"
     mine = win.channels[1]
     win.panel.set_color([mine], "#123456")            # picked by hand: stays
@@ -41,11 +41,12 @@ def test_theme_switch(app, win):
     win.a_theme.trigger()
     pump(app)
     assert theme.NAME == "light" and win.a_light.isChecked()
-    assert app.styleSheet() == theme.QSS and "#ffffff" in theme.QSS
+    light_bg = theme.PALETTES["light"]["BG"]
+    assert app.styleSheet() == theme.QSS and theme.PALETTES["light"]["PANEL"] in theme.QSS
     assert stock.color == theme.TRACES["light"][k] and mine.color == "#123456"
     s = win.plot.strip_index_of(stock.key)
     assert win.plot.strips[s].curves[stock.key].opts["pen"].color().name() == stock.color.lower()
-    assert win.plot.glw.backgroundBrush().color().name() == "#ffffff"
+    assert win.plot.glw.backgroundBrush().color().name() == light_bg
     win.a_theme.trigger()                             # light -> medium -> dark
     pump(app)
     assert theme.NAME == "medium" and win.a_medium.isChecked()

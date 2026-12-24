@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDockWidget, QFile
 from ..calc import script as S
 from . import theme
 
-MONO = "Consolas,'DejaVu Sans Mono',monospace"
+MONO = "'JetBrains Mono',Consolas,'DejaVu Sans Mono',monospace"
 EXAMPLES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "calc", "examples")
 NEW_TEXT = ("# Mag-D View script. ch[\"name\"] gives a channel (.t .y .dt .unit), C1 and C2 are the cursors.\n"
             "# add_channel(name, values, like=channel) adds a channel; figure(\"title\") opens a plot.\n\n")
@@ -100,9 +100,9 @@ class PyHighlighter(QSyntaxHighlighter):
 class Editor(QPlainTextEdit):
     def __init__(self):
         super().__init__()
-        f = QFont("Consolas")
+        f = QFont("JetBrains Mono")
         f.setStyleHint(QFont.Monospace)
-        f.setPointSizeF(10.5)
+        f.setPointSizeF(10)
         self.setFont(f)
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 4)

@@ -83,7 +83,7 @@ def test_medium_everywhere(app, win):
     assert d.preview.backgroundBrush().color().name() == m["BG"]
     win.set_theme("light")
     pump(app)
-    assert fig.pw.backgroundBrush().color().name() == "#ffffff"
+    assert fig.pw.backgroundBrush().color().name() == PALETTES["light"]["BG"]
     assert win.script.editor.hl.rules[0][1].foreground().color().name() == SYNTAX["light"]["keyword"]
 
 
@@ -98,3 +98,37 @@ def test_medium_remembered(app, monkeypatch):
     assert theme.saved_theme() == "medium"
     w.set_theme("dark")
     w.close()
+
+
+def test_07_console_look(app, win):
+    """0.7 Console look: bundled fonts, icon toolbar, readout strip, file card, teal only for what's active."""
+    from PySide6.QtGui import QFontDatabase
+    from magd_view.ui import theme
+    from magd_view.ui.palettes import LABELS, PALETTES
+    fams = QFontDatabase.families()
+    assert "Inter" in fams and "JetBrains Mono" in fams
+    assert LABELS == {"light": "Light", "medium": "Slate", "dark": "Dark"}
+    for name in ("light", "medium", "dark"):
+        p = PALETTES[name]
+        assert p["ACC"] not in (p["FLAME"], p["ALARM"])                # teal never stands for an alarm
+    acts = [a for a in win.toolbar.actions() if not a.isSeparator() and a.icon() is not None and not a.icon().isNull()]
+    assert len(acts) >= 12                                             # icon buttons, each with a tooltip
+    assert all(a.toolTip() for a in acts)
+    assert win.b_open.objectName() == "primary"
+    t = win.tele
+    t.refresh()
+    assert t.time.v.text() not in ("", "—") and t.rate.v.text() not in ("", "—")
+    shown = [c for c in t.cells if not c.isHidden()]
+    assert 1 <= len(shown) <= 5 and shown[0].k.text() == t.pick()[0].name.upper()
+    assert win.panel.card.name.text().endswith(".tdms") and "s" in win.panel.card.meta.text()
+    assert win.panel.count.text().endswith(f"of {len(win.channels)}")
+    for name in ("light", "medium", "dark"):
+        win.set_theme(name)
+        pump(app)
+        assert theme.NAME == name and win.tele.rate.v.styleSheet() == f"color:{theme.ACC};"
+
+
+def test_07_big_number_format():
+    from magd_view.ui.telemetry import big
+    assert big(39.5741) == "39.574" and big(287.414) == "287.41" and big(-0.3413) == "−0.341"
+    assert big(12345.6) == "12346" and big(float("nan")) == "—"
